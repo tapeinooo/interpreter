@@ -48,7 +48,7 @@ object Speaker {
             if (t != null) {
                 val wanted = st.voice(lang.code)
                 val v = if (wanted.isNotEmpty()) voices(lang).firstOrNull { it.name == wanted } else null
-                if (v != null) t.voice = v else t.language = lang.locale
+                if (v != null) t.setVoice(v) else t.setLanguage(lang.locale)
                 t.setSpeechRate(st.speechRate)
                 speaking.value = id
                 t.speak(text, TextToSpeech.QUEUE_FLUSH, null, "u$id")
