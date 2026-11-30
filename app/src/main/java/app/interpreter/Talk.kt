@@ -207,6 +207,7 @@ object Talk {
             ctx, null,
             onLevel = { level.value = it },
             onUtterance = { f, secs, hz -> utterance(ctx, f, secs, hz) },
+            onSpeech = { if (autoWorking.value == 0) autoStatus.value = "Hearing a voice…" },
             // 読み上げ中も聞く設定でなければ、読み上げの間は聞かない
             paused = { !st.listenWhileSpeaking && Speaker.busy() },
             onError = { notice.value = it },

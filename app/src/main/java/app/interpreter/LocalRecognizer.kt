@@ -201,7 +201,9 @@ class LocalRecognizer(
                 return
             }
             val now = System.currentTimeMillis()
-            recentErrors.addLast(now)
+            // 黙っていただけ（NO_MATCH・SPEECH_TIMEOUT）は数えない（全自動で長く黙っていても止まらないように）
+            val quiet = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+            if (!quiet) recentErrors.addLast(now)
             while (recentErrors.isNotEmpty() && now - recentErrors.first() > 60_000) recentErrors.removeFirst()
             val fatal = error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
                 error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||

@@ -92,6 +92,8 @@ class Listener(
     private val onSilence: () -> Unit = {},
     /** 全自動：声のかたまり1つ（WAV と、声のあった長さ） */
     private val onUtterance: (File, Double, Float) -> Unit = { _, _, _ -> },
+    /** 全自動：スマホの聞き取りが言葉を聞きはじめた */
+    private val onSpeech: () -> Unit = {},
     private val paused: () -> Boolean = { false },
     /** 読み上げ中も聞く（「おまかせ」なら電話用のマイク＋エコー消しで開く） */
     private val echoCancel: Boolean = false,
@@ -206,68 +208,114 @@ class Listener(
         }
     }
 
-    /** 全自動：声のかたまりごとに渡す */
+    /** 全自動：スマホの聞き取りが「ひと区切り」と言った（メインスレッドから） */
+    @Volatile private var cutRequested = false
+    /** 全自動：スマホの聞き取りが最後に言葉を出した時刻 */
+    @Volatile private var lastWordsAt = 0L
+
+    /**
+     * 全自動：声のかたまりごとに渡す。
+     * 区切りは、🎤 と同じスマホの聞き取り（Android 13 以上）が「ひと区切り」と言ったところ。
+     * それに加えて、音の大きさで「話して、黙った」と分かったところでも区切る（予備）。
+     * スマホの聞き取りは自分の言語で聞くので、文字は使わず区切りにだけ使う（文字は Whisper で作る）。
+     */
     private fun autoLoop(r: AudioRecord) {
+        val lr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val l = Langs.of(context.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("myLang", "ja") ?: "ja")
+            var made: LocalRecognizer? = null
+            val ready = java.util.concurrent.CountDownLatch(1)
+            main.post {
+                made = LocalRecognizer(
+                    context, l.tag,
+                    onFinal = { cutRequested = true; lastWordsAt = System.currentTimeMillis() },
+                    onPartial = { t -> if (t.isNotBlank()) { lastWordsAt = System.currentTimeMillis(); main.post { onSpeech() } } },
+                    onError = { },
+                ).also { it.start() }
+                ready.countDown()
+            }
+            ready.await(2, java.util.concurrent.TimeUnit.SECONDS)
+            made
+        } else null
+        local = lr
+
         val buf = ShortArray(SAMPLE_RATE / 10)
-        // 声の出はじめを切らないよう、少し前（0.3 秒）の音も残しておく
-        val pre = ArrayDeque<ShortArray>()
         var cur: WavWriter? = null
         var started = 0L
         var lastVoice = 0L
         var voicedMs = 0L
         var count = 0
-        fun close(keep: Boolean) {
+        // 声の出はじめを切らないよう、少し前（0.3 秒）の音も残しておく
+        val pre = ArrayDeque<ShortArray>()
+
+        fun close(keep: Boolean, minMs: Long) {
             val w = cur ?: return
             cur = null
             runCatching { w.close() }
             val hz = pitch.hz()
             pitch.reset()
-            if (keep && voicedMs >= AUTO_MIN_VOICE_MS) {
-                val secs = voicedMs / 1000.0
+            val lenMs = (w.seconds * 1000).toLong()
+            if (keep && lenMs >= minMs) {
+                val secs = maxOf(voicedMs, lenMs) / 1000.0
                 main.post { onUtterance(w.file, secs, hz) }
             } else {
                 w.file.delete()
             }
+            voicedMs = 0
         }
+
         while (running) {
             val n = r.read(buf, 0, buf.size)
             if (n <= 0) continue
             if (paused()) {
                 // 読み上げ中は聞かない（かたまりの途中なら、そこまでで区切る）
-                close(true)
+                close(voicedMs >= AUTO_MIN_VOICE_MS || lastWordsAt > started, 500)
                 pre.clear()
+                cutRequested = false
                 main.post { onLevel(0f) }
                 continue
             }
+            lr?.feed(buf, n)
             val level = Mic.rms(buf, n)
             val now = System.currentTimeMillis()
             main.post { onLevel(Mic.meter(level)) }
             val voice = isVoice(level)
-            val w = cur
-            if (w == null) {
+            if (voice) {
+                lastVoice = now
+                voicedMs += 100
+                pitch.add(buf, n)
+            }
+
+            // スマホの聞き取りか音の大きさで「話している」と分かったら、かたまりを始める
+            val talking = voice || now - lastWordsAt < 1_000
+            if (cur == null) {
                 pre.addLast(buf.copyOf(n))
-                while (pre.size > 3) pre.removeFirst()
-                if (voice) {
+                while (pre.size > 4) pre.removeFirst()
+                if (talking) {
                     val nw = WavWriter(File(context.cacheDir, "auto-${count++ % 50}.wav"))
                     pre.forEach { nw.write(it, it.size) }
                     pre.clear()
                     cur = nw
                     started = now
-                    lastVoice = now
-                    voicedMs = 100
-                    pitch.add(buf, n)
+                    if (!voice) lastVoice = now
                 }
-            } else {
-                w.write(buf, n)
-                if (voice) {
-                    lastVoice = now
-                    voicedMs += 100
-                    pitch.add(buf, n)
+                continue
+            }
+            cur!!.write(buf, n)
+            when {
+                // スマホの聞き取りが「ひと区切り」：送る
+                cutRequested -> {
+                    cutRequested = false
+                    close(true, 500)
                 }
-                if (now - lastVoice > AUTO_GAP_MS || now - started > AUTO_MAX_MS) close(true)
+                // 長すぎる：送る
+                now - started > AUTO_MAX_MS -> close(true, 500)
+                // 音の大きさで「話して、黙った」：送る（スマホの聞き取りが言葉を出していればそれを待つ）
+                now - lastVoice > AUTO_GAP_MS && now - lastWordsAt > 1_500 && voicedMs >= AUTO_MIN_VOICE_MS -> close(true, 500)
+                // どちらも声と思わないまま長くたった：捨てる
+                now - lastVoice > 6_000 && now - lastWordsAt > 6_000 -> close(false, 0)
             }
         }
-        close(false)
+        close(false, 0)
     }
 
     /** 止めて、聞き取った文字と録った音を返す（メインスレッドから呼ぶ） */
