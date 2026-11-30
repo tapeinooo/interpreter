@@ -79,6 +79,8 @@ object Talk {
             onSilence = { stopListening(ctx) },
             onError = { notice.value = it },
             echoCancel = st.listenWhileSpeaking,
+            source = st.micSource,
+            voiceRms = st.micThreshold.toDouble(),
         )
         if (l.start()) {
             listener = l
@@ -207,6 +209,8 @@ object Talk {
             paused = { !st.listenWhileSpeaking && Speaker.busy() },
             onError = { notice.value = it },
             echoCancel = st.listenWhileSpeaking,
+            source = st.micSource,
+            voiceRms = st.micThreshold.toDouble(),
         )
         if (l.start()) {
             listener = l

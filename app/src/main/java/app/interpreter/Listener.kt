@@ -5,8 +5,6 @@ import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
-import android.media.audiofx.AcousticEchoCanceler
-import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -95,16 +93,18 @@ class Listener(
     /** 全自動：声のかたまり1つ（WAV と、声のあった長さ） */
     private val onUtterance: (File, Double, Float) -> Unit = { _, _, _ -> },
     private val paused: () -> Boolean = { false },
-    /** 読み上げ中も聞く：電話用のマイク（エコー消し付き）で開く */
+    /** 読み上げ中も聞く（「おまかせ」なら電話用のマイク＋エコー消しで開く） */
     private val echoCancel: Boolean = false,
+    /** マイクの取り方 */
+    private val source: MicSource = MicSource.AUTO,
+    /** これより大きい音を声とみなす（設定の「感度」） */
+    private val voiceRms: Double = 600.0,
     private val onError: (String) -> Unit = {},
 ) {
     /** pitch は声の高さ（Hz。分からなければ 0） */
     data class Result(val text: String, val wav: File?, val seconds: Double, val pitch: Float)
 
     private companion object {
-        /** これより大きい音を声とみなす */
-        const val VOICE_RMS = 600.0
         /** 🎤：話したあと、これだけ黙ったら終わり */
         const val END_SILENCE_MS = 1_200L
         /** 全自動：これだけ黙ったら、かたまりを区切る */
@@ -130,56 +130,9 @@ class Listener(
 
     val text: String get() = (finals + partial).filter { it.isNotBlank() }.joinToString(Langs.joiner(lang?.code ?: ""))
 
-    private var aec: AcousticEchoCanceler? = null
-    private var ns: NoiseSuppressor? = null
-
-    @SuppressLint("MissingPermission")
-    private fun openMic(): AudioRecord? {
-        val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val sources = if (echoCancel) {
-            // 電話用：スピーカーから出た音（読み上げ）を消す仕組みが効きやすい
-            listOf(MediaRecorder.AudioSource.VOICE_COMMUNICATION, MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC)
-        } else {
-            listOf(MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC)
-        }
-        for (src in sources) {
-            val r = try {
-                AudioRecord(src, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf, SAMPLE_RATE * 2))
-            } catch (e: Exception) {
-                null
-            }
-            if (r != null && r.state == AudioRecord.STATE_INITIALIZED) {
-                if (echoCancel) {
-                    if (AcousticEchoCanceler.isAvailable()) {
-                        aec = runCatching { AcousticEchoCanceler.create(r.audioSessionId)?.apply { enabled = true } }.getOrNull()
-                    }
-                    if (NoiseSuppressor.isAvailable()) {
-                        ns = runCatching { NoiseSuppressor.create(r.audioSessionId)?.apply { enabled = true } }.getOrNull()
-                    }
-                }
-                return r
-            }
-            r?.release()
-        }
-        return null
-    }
-
-    private fun releaseEffects() {
-        runCatching { aec?.release() }
-        runCatching { ns?.release() }
-        aec = null
-        ns = null
-    }
-
-    private fun rms(buf: ShortArray, n: Int): Double {
-        var sum = 0.0
-        for (i in 0 until n) sum += buf[i].toDouble() * buf[i]
-        return sqrt(sum / n)
-    }
-
     fun start(): Boolean {
-        val rec = openMic()
-        if (rec == null) {
+        val mic = Mic.open(source, echoCancel)
+        if (mic == null) {
             onError("マイクを開けませんでした")
             return false
         }
@@ -194,14 +147,12 @@ class Listener(
         running = true
         thread = Thread({
             try {
-                rec.startRecording()
-                if (lang != null) turnLoop(rec, lang) else autoLoop(rec)
+                mic.record.startRecording()
+                if (lang != null) turnLoop(mic.record, lang) else autoLoop(mic.record)
             } catch (e: Exception) {
                 main.post { onError("録音できませんでした: ${e.message}") }
             } finally {
-                runCatching { rec.stop() }
-                releaseEffects()
-                rec.release()
+                mic.release()
             }
         }, "listener").apply { start() }
         return true
@@ -220,13 +171,13 @@ class Listener(
             if (n <= 0) continue
             w.write(buf, n)
             local?.feed(buf, n)
-            val level = rms(buf, n)
+            val level = Mic.rms(buf, n)
             val now = System.currentTimeMillis()
-            if (level > VOICE_RMS) {
+            if (level > voiceRms) {
                 lastVoice = now
                 pitch.add(buf, n)
             }
-            main.post { onLevel((level / 4000.0).coerceIn(0.0, 1.0).toFloat()) }
+            main.post { onLevel(Mic.meter(level)) }
             val ended = when {
                 now - t0 > MAX_MS -> true
                 !autoStop -> false
@@ -273,10 +224,10 @@ class Listener(
                 main.post { onLevel(0f) }
                 continue
             }
-            val level = rms(buf, n)
+            val level = Mic.rms(buf, n)
             val now = System.currentTimeMillis()
-            main.post { onLevel((level / 4000.0).coerceIn(0.0, 1.0).toFloat()) }
-            val voice = level > VOICE_RMS
+            main.post { onLevel(Mic.meter(level)) }
+            val voice = level > voiceRms
             val w = cur
             if (w == null) {
                 pre.addLast(buf.copyOf(n))

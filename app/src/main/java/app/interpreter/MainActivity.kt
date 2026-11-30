@@ -112,7 +112,13 @@ class MainActivity : ComponentActivity() {
                             BackHandler { settings = false }
                             SettingsScreen(onBack = { settings = false })
                         } else {
-                            BigText { MainScreen(onSettings = { settings = true }) }
+                            BigText {
+                                MainScreen(onSettings = {
+                                    // 設定でマイクを試せるよう、聞くのは止める
+                                    Talk.cancelListening()
+                                    settings = true
+                                })
+                            }
                         }
                     }
                 }

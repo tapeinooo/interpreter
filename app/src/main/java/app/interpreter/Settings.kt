@@ -68,6 +68,15 @@ class Settings(context: Context) {
     }
 
     // ── 聞き取り ──
+    /** マイクの取り方 */
+    var micSource: MicSource
+        get() = MicSource.of(p.getString("micSource", MicSource.AUTO.name) ?: "")
+        set(v) {
+            p.edit().putString("micSource", v.name).apply()
+        }
+    /** 声とみなす大きさ（小さいほど小さな声も拾う） */
+    var micThreshold by float("micThreshold", 600f)
+
     /** 読み上げ中も聞く（エコー消し付きのマイク。拾った読み上げは捨てる） */
     var listenWhileSpeaking by bool("listenWhileSpeaking", false)
 

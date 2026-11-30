@@ -1,6 +1,18 @@
 package app.interpreter
 
 import android.content.Intent
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.isActive
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -167,6 +179,7 @@ private fun CommonTab() {
     Heading("聞き取り")
     var autoStop by remember { mutableStateOf(st.autoStop) }
     Toggle("話し終わったら自動で止める", "少し黙ると止まって訳します。OFF なら 🎤 をもう一度押して止めます", autoStop) { autoStop = it; st.autoStop = it }
+    MicSettings(st)
     var whileSpeaking by remember { mutableStateOf(st.listenWhileSpeaking) }
     Toggle(
         "読み上げ中も聞く",
@@ -208,6 +221,100 @@ private fun VoicePicker(st: Settings, lang: Lang, gender: String, label: String)
             }
         }
     }
+}
+
+/** マイクの取り方・感度と、その場で試す棒 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MicSettings(st: Settings) {
+    val ctx = LocalContext.current
+    var source by remember { mutableStateOf(st.micSource) }
+    var threshold by remember { mutableStateOf(st.micThreshold) }
+    var testing by remember { mutableStateOf(false) }
+    var level by remember { mutableStateOf(0f) }
+    var heard by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf("") }
+
+    Text("マイクの取り方", style = MaterialTheme.typography.labelLarge)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        MicSource.available(ctx).forEach { m ->
+            FilterChip(
+                selected = source == m,
+                onClick = { source = m; st.micSource = m },
+                label = { Text(m.label) },
+            )
+        }
+    }
+    Text(source.help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+
+    // 感度：右ほど小さい声も拾う（声とみなす大きさを下げる）
+    Text("感度（右ほど小さい声も拾う。上げすぎると物音も拾う）")
+    Slider(
+        value = 1800f - threshold,
+        onValueChange = { threshold = 1800f - it },
+        onValueChangeFinished = { st.micThreshold = threshold },
+        valueRange = 300f..1650f,
+    )
+
+    // 試す：今の取り方で音を聞き、大きさの棒と「声」と分かったかを出す
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OutlinedButton(onClick = { testing = !testing }) { Text(if (testing) "試すのをやめる" else "マイクを試す") }
+        if (testing) {
+            Text(
+                if (heard) "  声として聞こえています" else "  （話してみてください）",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (heard) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+            )
+        }
+    }
+    if (testing) {
+        Box(Modifier.fillMaxWidth().height(14.dp)) {
+            LinearProgressIndicator(progress = { level }, modifier = Modifier.fillMaxSize())
+            // 声とみなす大きさの線
+            Box(
+                Modifier.fillMaxWidth(Mic.meter(threshold.toDouble()).coerceIn(0.01f, 1f))
+                    .fillMaxHeight(),
+            ) {
+                Box(Modifier.align(Alignment.CenterEnd).width(2.dp).fillMaxHeight().background(MaterialTheme.colorScheme.error))
+            }
+        }
+        Text("赤い線より右まで伸びると、声として拾います。", style = MaterialTheme.typography.bodySmall)
+    }
+    if (msg.isNotEmpty()) Text(msg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+
+    LaunchedEffect(testing, source) {
+        if (!testing) return@LaunchedEffect
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            msg = "マイクの許可がありません。会話の画面で 🎤 を一度押して許可してください"
+            testing = false
+            return@LaunchedEffect
+        }
+        msg = ""
+        withContext(Dispatchers.IO) {
+            val mic = Mic.open(source, st.listenWhileSpeaking)
+            if (mic == null) {
+                msg = "マイクを開けませんでした"
+                return@withContext
+            }
+            try {
+                mic.record.startRecording()
+                val buf = ShortArray(SAMPLE_RATE / 10)
+                var lastVoice = 0L
+                while (isActive) {
+                    val n = mic.record.read(buf, 0, buf.size)
+                    if (n <= 0) continue
+                    val r = Mic.rms(buf, n)
+                    level = Mic.meter(r)
+                    if (r > threshold) lastVoice = System.currentTimeMillis()
+                    heard = System.currentTimeMillis() - lastVoice < 600
+                }
+            } finally {
+                mic.release()
+            }
+        }
+    }
+    // 画面を離れたら止める
+    DisposableEffect(Unit) { onDispose { testing = false } }
 }
 
 // ── AI モデル ──
