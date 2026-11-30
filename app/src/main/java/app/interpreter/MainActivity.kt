@@ -43,6 +43,8 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ScreenRotation
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Mic
@@ -65,6 +67,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -86,6 +89,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.material3.Checkbox
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -205,6 +213,11 @@ fun MainScreen(onSettings: () -> Unit) {
     var pendingMic by remember { mutableStateOf<Boolean?>(null) }
 
     var pendingAuto by remember { mutableStateOf(false) }
+    // 画面の形が変わったら描き直す
+    var layoutTick by remember { mutableIntStateOf(0) }
+    val face = remember(layoutTick) { st.faceToFace }
+    val hold = st.holdToTalk
+    var bigTurn by remember { mutableStateOf<Turn?>(null) }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         val who = pendingMic
         pendingMic = null
@@ -226,7 +239,7 @@ fun MainScreen(onSettings: () -> Unit) {
     }
     fun mic(mine: Boolean) {
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            Talk.startListening(ctx, mine)
+            Talk.startListening(ctx, mine, hold)
         } else {
             pendingMic = mine
             micPermission.launch(Manifest.permission.RECORD_AUDIO)
@@ -248,8 +261,23 @@ fun MainScreen(onSettings: () -> Unit) {
     // 画面は相手も見るので、ふたりで見るところは英語。
     // 自分だけが触るところ（片づけ・知らせ・入力の切り替えなど）は自分の言語（日本語）。
     // ボタンは押しやすいよう下にまとめる。
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         UpdateBanner()
+
+        // ── 向かい合わせ：上半分は逆さにして相手に向ける ──
+        if (face) {
+            Box(Modifier.weight(1f).fillMaxWidth().rotate(180f)) {
+                PartnerHalf(
+                    turns = turns, them = them, listening = listening, auto = auto, live = live, level = level,
+                    speakingId = speaking, hold = hold,
+                    onSpeak = { t -> Talk.speak(ctx, t) },
+                    onMic = { mic(false) },
+                    onRelease = { Talk.stopListening(ctx) },
+                )
+            }
+            HorizontalDivider(thickness = 2.dp, modifier = Modifier.padding(vertical = 2.dp))
+        }
 
         // ── 会話（新しいものが下） ──
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -271,6 +299,8 @@ fun MainScreen(onSettings: () -> Unit) {
                 items(turns.asReversed(), key = { it.id }) { t ->
                     TurnItem(
                         t = t,
+                        reader = face,
+                        onBig = if (st.bigButton) ({ bigTurn = t }) else null,
                         open = openId == t.id,
                         speaking = speaking == t.id,
                         suggest = suggestions[t.id],
@@ -392,10 +422,12 @@ fun MainScreen(onSettings: () -> Unit) {
                 )
             } else {
                 // 相手は左、自分は右（吹き出しと同じ側）。まん中は全自動
-                MicButton(
-                    mine = false, label = "Speak", sub = them.self, active = listening == false, other = listening == true,
-                    modifier = Modifier.weight(1f),
-                ) { mic(false) }
+                if (!face) {
+                    MicButton(
+                        mine = false, label = "Speak", sub = them.self, active = listening == false, other = listening == true,
+                        modifier = Modifier.weight(1f), hold = hold, onRelease = { Talk.stopListening(ctx) },
+                    ) { mic(false) }
+                }
                 AutoButton(
                     running = false, enabled = listening == null, langs = autoLangs, me = me.code, them = them.code,
                     modifier = Modifier,
@@ -403,8 +435,8 @@ fun MainScreen(onSettings: () -> Unit) {
                     onClick = { autoMode() },
                 )
                 MicButton(
-                    mine = true, label = "話す", sub = me.self, active = listening == true, other = listening == false,
-                    modifier = Modifier.weight(1f),
+                    mine = true, label = if (hold) "押して話す" else "話す", sub = me.self, active = listening == true, other = listening == false,
+                    modifier = Modifier.weight(1f), hold = hold, onRelease = { Talk.stopListening(ctx) },
                 ) { mic(true) }
             }
         }
@@ -429,10 +461,132 @@ fun MainScreen(onSettings: () -> Unit) {
                 }) { Icon(Icons.Filled.Check, "片づける", tint = MaterialTheme.colorScheme.primary) }
             } else {
                 Text("v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                // ふつう ⇄ 向かい合わせ
+                IconButton(onClick = { st.faceToFace = !face; layoutTick++ }) {
+                    Icon(Icons.Filled.ScreenRotation, "向かい合わせ", tint = if (face) MaterialTheme.colorScheme.primary else LocalContentColor.current)
+                }
                 IconButton(onClick = { confirmClear = true }, enabled = turns.isNotEmpty()) {
                     Icon(Icons.Filled.DeleteSweep, "会話を片づける")
                 }
                 IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, "設定") }
+            }
+        }
+    }
+    // 大きく見せる（画面いっぱい。押すと閉じる）
+    bigTurn?.let { t -> BigView(Store.get(t.id) ?: t) { bigTurn = null } }
+    }
+}
+
+/** 向かい合わせの上半分（相手用。逆さにして置く）。相手の言語で読めるように出す */
+@Composable
+private fun PartnerHalf(
+    turns: List<Turn>,
+    them: Lang,
+    listening: Boolean?,
+    auto: Boolean,
+    live: String,
+    level: Float,
+    speakingId: Long?,
+    hold: Boolean,
+    onSpeak: (Turn) -> Unit,
+    onMic: () -> Unit,
+    onRelease: () -> Unit,
+) {
+    val state = rememberLazyListState()
+    LaunchedEffect(turns.size) { if (turns.isNotEmpty()) state.animateScrollToItem(0) }
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (turns.isEmpty()) {
+                Text(
+                    "Tap 🎤 and speak.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+            LazyColumn(state = state, reverseLayout = true, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item { Spacer(Modifier.height(4.dp)) }
+                items(turns.asReversed(), key = { it.id }) { t ->
+                    // 相手から見て、相手の発言は右、自分の発言は左
+                    val side = sideColors(t.mine)
+                    val main = if (t.mine) t.translation else t.source
+                    val sub = if (t.mine) t.source else t.translation
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (t.mine) Alignment.Start else Alignment.End) {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = side.bubble, contentColor = side.onBubble),
+                            modifier = Modifier.widthIn(max = 360.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 10.dp)) {
+                                Column(Modifier.weight(1f, fill = false).padding(vertical = 8.dp)) {
+                                    Text(main.ifBlank { "…" }, style = MaterialTheme.typography.titleLarge)
+                                    if (sub.isNotBlank()) {
+                                        Text(sub, style = MaterialTheme.typography.bodySmall, color = side.onBubble.copy(alpha = 0.6f))
+                                    }
+                                }
+                                if (t.translation.isNotBlank()) {
+                                    IconButton(onClick = { onSpeak(t) }) {
+                                        Icon(
+                                            if (speakingId == t.id) Icons.Filled.Stop else Icons.AutoMirrored.Filled.VolumeUp, "Play",
+                                            tint = side.onBubble.copy(alpha = 0.7f),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (listening == false) {
+            LinearProgressIndicator(progress = { level }, modifier = Modifier.fillMaxWidth().height(3.dp))
+            Text(live.ifEmpty { "Listening…" }, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 4.dp))
+        }
+        if (auto) {
+            Text("Auto: just speak.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(vertical = 8.dp))
+        } else {
+            MicButton(
+                mine = false, label = if (hold) "Hold to speak" else "Speak", sub = them.self,
+                active = listening == false, other = listening == true,
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp), hold = hold, onRelease = onRelease,
+            ) { onMic() }
+        }
+    }
+}
+
+/** 大きく見せる：訳を画面いっぱいに。↻ で上下を逆さに（向かいの人に見せる）。どこかを押すと閉じる */
+@Composable
+private fun BigView(t: Turn, onClose: () -> Unit) {
+    var flipped by remember { mutableStateOf(false) }
+    val side = sideColors(t.mine)
+    Surface(
+        color = side.bubble,
+        contentColor = side.onBubble,
+        modifier = Modifier.fillMaxSize().clickable { onClose() },
+    ) {
+        Box(Modifier.fillMaxSize().padding(20.dp)) {
+            Column(
+                Modifier.align(Alignment.Center).rotate(if (flipped) 180f else 0f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    t.translation.ifBlank { t.source },
+                    style = MaterialTheme.typography.displaySmall,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                )
+                if (t.translation.isNotBlank()) {
+                    Text(
+                        t.source,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = side.onBubble.copy(alpha = 0.6f),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 16.dp),
+                    )
+                }
+            }
+            Row(Modifier.align(Alignment.BottomEnd)) {
+                IconButton(onClick = { flipped = !flipped }) { Icon(Icons.Filled.ScreenRotation, "上下を逆さに") }
+                IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "閉じる") }
             }
         }
     }
@@ -532,17 +686,54 @@ private fun AutoButton(
     }
 }
 
+/**
+ * 🎤 のボタン。hold なら押している間だけ聞き、離すと onRelease。そうでなければ押すたびに onClick。
+ */
 @Composable
-private fun MicButton(mine: Boolean, label: String, sub: String, active: Boolean, other: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun MicButton(
+    mine: Boolean,
+    label: String,
+    sub: String,
+    active: Boolean,
+    other: Boolean,
+    modifier: Modifier,
+    hold: Boolean = false,
+    onRelease: () -> Unit = {},
+    onClick: () -> Unit,
+) {
     val c = sideColors(mine)
+    val enabled = !other
+    val press by rememberUpdatedState(onClick)
+    val release by rememberUpdatedState(onRelease)
+    val shape = RoundedCornerShape(16.dp)
     // 聞いている間も色は同じ（演出は控えめ）。印だけ ■ に変わる
-    val colors = ButtonDefaults.buttonColors(containerColor = c.button, contentColor = c.onButton)
-    Button(onClick = onClick, enabled = !other, colors = colors, modifier = modifier.height(76.dp), shape = RoundedCornerShape(16.dp)) {
-        Icon(if (active) Icons.Filled.Stop else Icons.Filled.Mic, null, Modifier.size(28.dp))
-        Spacer(Modifier.width(8.dp))
-        Column {
-            Text(label, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-            Text(sub, style = MaterialTheme.typography.labelMedium)
+    Box(
+        modifier
+            .height(76.dp)
+            .clip(shape)
+            .background(if (enabled) c.button else c.button.copy(alpha = 0.35f))
+            .pointerInput(hold, enabled) {
+                if (!enabled) return@pointerInput
+                detectTapGestures(
+                    onPress = {
+                        if (hold) {
+                            press()
+                            tryAwaitRelease()
+                            release()
+                        }
+                    },
+                    onTap = { if (!hold) press() },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (active) Icons.Filled.Stop else Icons.Filled.Mic, null, Modifier.size(28.dp), tint = c.onButton)
+            Spacer(Modifier.width(8.dp))
+            Column {
+                Text(label, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, color = c.onButton)
+                Text(sub, style = MaterialTheme.typography.labelMedium, color = c.onButton)
+            }
         }
     }
 }
@@ -550,6 +741,10 @@ private fun MicButton(mine: Boolean, label: String, sub: String, active: Boolean
 @Composable
 private fun TurnItem(
     t: Turn,
+    /** 向かい合わせ：自分の言語で読めるように出す（自分の発言は元の文を大きく） */
+    reader: Boolean = false,
+    /** 大きく見せる（null ならボタンを出さない） */
+    onBig: (() -> Unit)? = null,
     open: Boolean,
     speaking: Boolean,
     suggest: Suggest?,
@@ -571,6 +766,13 @@ private fun TurnItem(
             modifier = Modifier.widthIn(max = 360.dp).clickable { onToggle() },
         ) {
             Column(Modifier.padding(10.dp)) {
+                if (reader && t.mine && !t.busy && t.error.isEmpty()) {
+                    // 向かい合わせ：自分の発言は、自分の言語（元の文）を大きく
+                    Text(t.source, style = MaterialTheme.typography.titleLarge)
+                    if (t.translation.isNotBlank()) {
+                        Text(t.translation, style = MaterialTheme.typography.bodyMedium, color = side.onBubble.copy(alpha = 0.7f))
+                    }
+                } else {
                 Text(
                     t.source.ifBlank { "…" },
                     style = MaterialTheme.typography.bodyMedium,
@@ -594,6 +796,7 @@ private fun TurnItem(
                     }
                     else -> Text(t.translation, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 2.dp))
                 }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (open) {
                         IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, "消す") }
@@ -604,6 +807,9 @@ private fun TurnItem(
                         IconButton(onClick = if (suggest == null) onSuggest else onCloseSuggest) {
                             Icon(Icons.Filled.Lightbulb, "返事の案", tint = if (suggest != null) side.button else side.onBubble.copy(alpha = 0.7f))
                         }
+                    }
+                    if (onBig != null && t.translation.isNotBlank()) {
+                        IconButton(onClick = onBig) { Icon(Icons.Filled.Fullscreen, "大きく見せる", tint = side.onBubble.copy(alpha = 0.7f)) }
                     }
                     if (t.translation.isNotBlank()) {
                         IconButton(onClick = onSpeak) {

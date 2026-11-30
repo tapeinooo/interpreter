@@ -126,6 +126,15 @@ private fun CommonTab() {
     val me = Langs.of(st.myLang)
     val them = Langs.of(st.partnerLang)
 
+    Heading("画面")
+    var face by remember { mutableStateOf(st.faceToFace) }
+    Toggle("向かい合わせ", "上半分を逆さにして相手に向けます。机に置いて向かい合うとき。会話の画面の下の ⟲ でも切り替えられます", face) { face = it; st.faceToFace = it }
+    var hold by remember { mutableStateOf(st.holdToTalk) }
+    Toggle("🎤 は押している間だけ聞く", "押したまま話し、離すと訳します。周りがうるさい所で区切りが安定します", hold) { hold = it; st.holdToTalk = it }
+    var big by remember { mutableStateOf(st.bigButton) }
+    Toggle("「大きく見せる」ボタンを出す", "吹き出しの ⛶ で、訳を画面いっぱいに出します", big) { big = it; st.bigButton = it }
+
+    HorizontalDivider()
     Heading("読み上げ")
     var speakMine by remember { mutableStateOf(st.speakMine) }
     Toggle("自分の言葉を${them.name}で読み上げる", "訳ができたらすぐ", speakMine) { speakMine = it; st.speakMine = it }

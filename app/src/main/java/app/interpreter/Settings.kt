@@ -39,6 +39,14 @@ class Settings(context: Context) {
     var myLang by str("myLang", "ja")
     var partnerLang by str("partnerLang", "en")
 
+    // ── 画面 ──
+    /** 向かい合わせ（上半分を逆さにして相手に向ける） */
+    var faceToFace by bool("faceToFace", false)
+    /** 🎤 は押している間だけ聞く（離すと訳す） */
+    var holdToTalk by bool("holdToTalk", false)
+    /** 吹き出しに「大きく見せる」ボタンを出す */
+    var bigButton by bool("bigButton", true)
+
     // ── 読み上げ ──
     /** 自分の言葉の訳（相手の言語）を自動で読み上げる */
     var speakMine by bool("speakMine", true)

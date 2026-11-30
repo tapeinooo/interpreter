@@ -63,7 +63,8 @@ object Talk {
 
     // ── 🎤 で聞く ──
 
-    fun startListening(ctx: Context, mine: Boolean) {
+    /** hold：押している間だけ聞く（黙っても止めない。離したら stopListening） */
+    fun startListening(ctx: Context, mine: Boolean, hold: Boolean = false) {
         val st = Settings(ctx)
         if (auto.value) stopAuto()
         if (listening.value != null) {
@@ -77,7 +78,7 @@ object Talk {
         notice.value = ""
         liveTurnId = null
         val l = Listener(
-            ctx, from, st.autoStop,
+            ctx, from, st.autoStop && !hold,
             onText = { live.value = it },
             onSegment = { seg -> segment(ctx, mine, from, to, seg) },
             onLevel = { level.value = it },
