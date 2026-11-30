@@ -164,17 +164,25 @@ Answer only with JSON: {"replies": [{"mine": "...", "theirs": "..."}]}
         return out
     }
 
-    /** 録った声を Whisper で聞き直す */
-    fun transcribe(ctx: Context, st: Settings, wav: File, lang: Lang): String {
+    /**
+     * 録った声を Whisper で文字にする。lang が null なら言語も当てる（全自動のとき）。
+     * 返すのは（文字, 言語のコード）。言語が分からなければコードは ""
+     */
+    fun transcribe(ctx: Context, st: Settings, wav: File, lang: Lang?): Pair<String, String> {
         val (out, _) = firstOk(ctx, st, Cand.parse(st.sttModels)) { c ->
+            val code = lang?.code ?: ""
             when (c.provider) {
-                "groq" -> Groq.transcribe(st.groqKey, c.model, wav, lang.code, "", 30_000)
-                "cloudflare" -> Cloudflare.transcribe(st.cfAccountId, st.cfToken, wav, lang.code, "", 40_000)
+                "groq" -> Groq.transcribe(st.groqKey, c.model, wav, code, "", 30_000)
+                "cloudflare" -> Cloudflare.transcribe(st.cfAccountId, st.cfToken, wav, code, "", 40_000)
                 else -> throw IllegalArgumentException("聞き直しに使えない AI: ${c.provider}")
             }
         }
-        return out
+        val (text, detected) = out
+        return text to (lang?.code ?: Langs.find(detected, text))
     }
+
+    /** 聞き直しに使える AI のキーがあるか */
+    fun canTranscribe(st: Settings): Boolean = Cand.parse(st.sttModels).any { hasKey(st, it) }
 
     /** 設定の「つながるか確かめる」 */
     fun test(st: Settings): String {

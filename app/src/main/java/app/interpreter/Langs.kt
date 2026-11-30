@@ -29,4 +29,24 @@ object Langs {
     )
 
     fun of(code: String): Lang = all.firstOrNull { it.code == code } ?: all[1]
+
+    /**
+     * Whisper が返した言語（"ja" や "japanese"）を、一覧のコードにする。
+     * 分からなければ文字の種類で見る（かながあれば日本語、ハングルなら韓国語）。どれでもなければ ""
+     */
+    fun find(whisper: String, text: String): String {
+        val w = whisper.trim().lowercase()
+        if (w.isNotEmpty()) {
+            all.firstOrNull { it.code == w || it.english.lowercase().startsWith(w) }?.let { return it.code }
+        }
+        return when {
+            text.any { it in '\u3040'..'\u30ff' } -> "ja"
+            text.any { it in '\uac00'..'\ud7af' } -> "ko"
+            text.any { it in '\u4e00'..'\u9fff' } -> "zh"
+            else -> ""
+        }
+    }
+
+    /** 日本語・中国語は区切りに空白を入れない */
+    fun joiner(code: String): String = if (code in listOf("ja", "zh")) "" else " "
 }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Refresh
@@ -61,6 +63,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -104,7 +107,7 @@ class MainActivity : ComponentActivity() {
                             BackHandler { settings = false }
                             SettingsScreen(onBack = { settings = false })
                         } else {
-                            MainScreen(onSettings = { settings = true })
+                            BigText { MainScreen(onSettings = { settings = true }) }
                         }
                     }
                 }
@@ -127,11 +130,14 @@ fun AppTheme(content: @Composable () -> Unit) {
     } else {
         lightColorScheme(primary = Color(0xFF2E6E8E), secondary = Color(0xFF4F6370))
     }
-    // 文字を全体に大きく（端末の文字の大きさの設定に 1.2 倍をかける）
+    MaterialTheme(colorScheme = scheme, content = content)
+}
+
+/** 会話の画面だけ文字を大きく（端末の文字の大きさの設定に 1.2 倍をかける）。設定の画面はそのまま */
+@Composable
+fun BigText(content: @Composable () -> Unit) {
     val d = LocalDensity.current
-    CompositionLocalProvider(LocalDensity provides Density(d.density, d.fontScale * 1.2f)) {
-        MaterialTheme(colorScheme = scheme, content = content)
-    }
+    CompositionLocalProvider(LocalDensity provides Density(d.density, d.fontScale * 1.2f), content = content)
 }
 
 /** 自分と相手の色（🎤 と吹き出しでそろえる）。自分＝青、相手＝橙 */
@@ -164,6 +170,8 @@ fun MainScreen(onSettings: () -> Unit) {
     val st = remember { Settings(ctx) }
     val turns by Store.turns.collectAsState()
     val listening by Talk.listening.collectAsState()
+    val auto by Talk.auto.collectAsState()
+    val autoWorking by Talk.autoWorking.collectAsState()
     val live by Talk.live.collectAsState()
     val level by Talk.level.collectAsState()
     val notice by Talk.notice.collectAsState()
@@ -182,10 +190,25 @@ fun MainScreen(onSettings: () -> Unit) {
     var undo by remember { mutableStateOf<Undo?>(null) }
     var pendingMic by remember { mutableStateOf<Boolean?>(null) }
 
+    var pendingAuto by remember { mutableStateOf(false) }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         val who = pendingMic
         pendingMic = null
-        if (ok && who != null) Talk.startListening(ctx, who) else if (!ok) Talk.notice.value = "マイクを使う許可がないと聞き取れません"
+        val wantAuto = pendingAuto
+        pendingAuto = false
+        when {
+            !ok -> Talk.notice.value = "マイクを使う許可がないと聞き取れません"
+            wantAuto -> Talk.toggleAuto(ctx)
+            who != null -> Talk.startListening(ctx, who)
+        }
+    }
+    fun autoMode() {
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            Talk.toggleAuto(ctx)
+        } else {
+            pendingAuto = true
+            micPermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
     }
     fun mic(mine: Boolean) {
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
@@ -272,18 +295,22 @@ fun MainScreen(onSettings: () -> Unit) {
         }
 
         // 聞いている間：声の大きさと、その場の文字（ふたりで見る）
-        if (listening != null) {
+        if (listening != null || auto) {
             LinearProgressIndicator(
                 progress = { level },
                 modifier = Modifier.fillMaxWidth().height(3.dp),
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (auto && autoWorking > 0) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(6.dp))
+                }
                 Text(
-                    live.ifEmpty { "Listening…" },
+                    if (auto) "Listening to both of you…" else live.ifEmpty { "Listening…" },
                     style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.weight(1f).padding(vertical = 6.dp),
                 )
-                IconButton(onClick = { Talk.cancelListening() }) { Icon(Icons.Filled.Close, "Cancel") }
+                if (!auto) IconButton(onClick = { Talk.cancelListening() }) { Icon(Icons.Filled.Close, "Cancel") }
             }
         }
 
@@ -331,15 +358,43 @@ fun MainScreen(onSettings: () -> Unit) {
 
         // ── マイク：自分（自分の言語）と相手（英語） ──
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
-            // 相手は左、自分は右（吹き出しと同じ側）
-            MicButton(
-                mine = false, label = "Speak", sub = them.self, active = listening == false, other = listening == true,
-                modifier = Modifier.weight(1f),
-            ) { mic(false) }
-            MicButton(
-                mine = true, label = "話す", sub = me.self, active = listening == true, other = listening == false,
-                modifier = Modifier.weight(1f),
-            ) { mic(true) }
+            if (auto) {
+                // 全自動：ボタン1つ（押すと止まる）
+                Button(
+                    onClick = { Talk.stopAuto() },
+                    modifier = Modifier.weight(1f).height(76.dp),
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    Icon(Icons.Filled.Stop, null, Modifier.size(28.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Column {
+                        Text("Auto", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                        Text("全自動を止める", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            } else {
+                // 相手は左、自分は右（吹き出しと同じ側）。まん中は全自動
+                MicButton(
+                    mine = false, label = "Speak", sub = them.self, active = listening == false, other = listening == true,
+                    modifier = Modifier.weight(1f),
+                ) { mic(false) }
+                OutlinedButton(
+                    onClick = { autoMode() },
+                    enabled = listening == null,
+                    modifier = Modifier.height(76.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Filled.Hearing, null)
+                        Text("Auto", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                MicButton(
+                    mine = true, label = "話す", sub = me.self, active = listening == true, other = listening == false,
+                    modifier = Modifier.weight(1f),
+                ) { mic(true) }
+            }
         }
 
         // ── いちばん下：言語・片づけ・設定 ──
@@ -434,10 +489,16 @@ private fun TurnItem(
                     color = side.onBubble.copy(alpha = 0.7f),
                 )
                 when {
-                    t.busy -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                        CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Translating…", style = MaterialTheme.typography.bodySmall)
+                    t.busy -> Column {
+                        // 話しながら区切りごとに訳した分（あとで全体を訳し直して整える）
+                        if (t.translation.isNotBlank()) {
+                            Text(t.translation, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 2.dp))
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Translating…", style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                     t.error.isNotEmpty() -> Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(t.error.lines().first(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f, fill = false))

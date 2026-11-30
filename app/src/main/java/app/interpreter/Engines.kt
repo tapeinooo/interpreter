@@ -136,15 +136,16 @@ object Groq {
     fun sttKey(model: String) = "groq-stt:$model"
     fun chatKey(model: String) = "groq-chat:$model"
 
-    fun transcribe(key: String, model: String, wav: File, lang: String, prompt: String, timeoutMs: Int): String {
+    /** 文字と、聞き取った言語（lang が空なら Whisper が言語を当てる）を返す */
+    fun transcribe(key: String, model: String, wav: File, lang: String, prompt: String, timeoutMs: Int): Pair<String, String> {
         val boundary = "----interpreter${System.nanoTime()}"
         val out = ByteArrayOutputStream()
         fun field(name: String, value: String) {
             out.write("--$boundary\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n".toByteArray())
         }
         field("model", model)
-        field("language", lang)
-        field("response_format", "json")
+        if (lang.isNotBlank()) field("language", lang)
+        field("response_format", "verbose_json")
         field("temperature", "0")
         if (prompt.isNotBlank()) field("prompt", prompt)
         out.write("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"${wav.name}\"\r\nContent-Type: audio/wav\r\n\r\n".toByteArray())
@@ -157,7 +158,8 @@ object Groq {
             "multipart/form-data; boundary=$boundary",
             timeoutMs,
         )
-        return JSONObject(resp).optString("text").trim()
+        val j = JSONObject(resp)
+        return j.optString("text").trim() to j.optString("language", lang)
     }
 
     fun chat(key: String, model: String, system: String, user: String, fast: Boolean, timeoutMs: Int, json: Boolean = true): String {
@@ -287,11 +289,12 @@ object Cloudflare {
     /** 1日に文字起こしできる音声の長さの目安（秒） */
     const val DAILY_SEC = 12_800.0
 
-    fun transcribe(account: String, token: String, wav: File, lang: String, prompt: String, timeoutMs: Int): String {
+    /** 文字と、聞き取った言語（lang が空なら Whisper が言語を当てる）を返す */
+    fun transcribe(account: String, token: String, wav: File, lang: String, prompt: String, timeoutMs: Int): Pair<String, String> {
         val body = JSONObject()
             .put("audio", Base64.encodeToString(wav.readBytes(), Base64.NO_WRAP))
-            .put("language", lang)
             .put("task", "transcribe")
+        if (lang.isNotBlank()) body.put("language", lang)
         if (prompt.isNotBlank()) body.put("initial_prompt", prompt)
         val resp = Http.post(
             "https://api.cloudflare.com/client/v4/accounts/${account.trim()}/ai/run/$WHISPER",
@@ -302,7 +305,8 @@ object Cloudflare {
         )
         val j = JSONObject(resp)
         if (!j.optBoolean("success", true)) throw HttpError(200, j.optJSONArray("errors")?.toString()?.take(200) ?: "失敗")
-        return j.optJSONObject("result")?.optString("text")?.trim() ?: ""
+        val r = j.optJSONObject("result") ?: return "" to lang
+        return r.optString("text").trim() to (r.optJSONObject("transcription_info")?.optString("language")?.takeIf { it.isNotBlank() } ?: lang)
     }
 
     /** つながるか確かめる（トークンの確認） */

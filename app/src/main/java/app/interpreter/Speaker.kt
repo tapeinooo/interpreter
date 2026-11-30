@@ -16,6 +16,10 @@ object Speaker {
 
     /** いま読み上げている発言の id（なければ null） */
     val speaking = MutableStateFlow<Long?>(null)
+    @Volatile private var lastEnd = 0L
+
+    /** 読み上げ中か、読み終えたすぐあと（全自動で自分の声を拾わないため） */
+    fun busy(): Boolean = speaking.value != null || System.currentTimeMillis() - lastEnd < 500
 
     fun init(ctx: Context) {
         if (tts != null) return
@@ -25,13 +29,16 @@ object Speaker {
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {}
                     override fun onDone(utteranceId: String?) {
+                        lastEnd = System.currentTimeMillis()
                         speaking.value = null
                     }
                     @Deprecated("古い Android 用")
                     override fun onError(utteranceId: String?) {
+                        lastEnd = System.currentTimeMillis()
                         speaking.value = null
                     }
                     override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                        lastEnd = System.currentTimeMillis()
                         speaking.value = null
                     }
                 })

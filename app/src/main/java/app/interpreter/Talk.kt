@@ -6,6 +6,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** 回答案のようす */
@@ -16,15 +18,21 @@ sealed class Suggest {
 }
 
 /**
- * 会話の流れ：聞く → 文字にする（必要なら聞き直す）→ 訳す → 読み上げる。
- * 💡 を押したら回答案を作る。
+ * 会話の流れ。
+ *  🎤：聞きながら、区切りごとにすぐ訳して書いていく → 話し終わったら聞き直して全体を訳し直す（修正）→ 読み上げる。
+ *  全自動：聞き続け、声のかたまりごとに Whisper で文字にして言語から話し手を決め → 訳す → 読み上げる。
+ *  💡 を押したら回答案を作る。
  */
 object Talk {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     /** 聞いている人（自分なら true、相手なら false、聞いていなければ null） */
     val listening = MutableStateFlow<Boolean?>(null)
-    /** その場の文字 */
+    /** 全自動で聞いている */
+    val auto = MutableStateFlow(false)
+    /** 全自動で、文字にしている途中のかたまりの数 */
+    val autoWorking = MutableStateFlow(0)
+    /** その場の文字（まだ確定していない分） */
     val live = MutableStateFlow("")
     val level = MutableStateFlow(0f)
     /** 画面の上に出す知らせ（エラーなど） */
@@ -33,6 +41,14 @@ object Talk {
     val suggestions = MutableStateFlow<Map<Long, Suggest>>(emptyMap())
 
     private var listener: Listener? = null
+    /** 🎤 で聞いている間に書いていく発言 */
+    private var liveTurnId: Long? = null
+    /** 区切りごとの訳を順に並べるため */
+    private val segLock = Mutex()
+    /** 全体の訳し直しが始まった発言（区切りの訳はもう書かない） */
+    private val finalized = mutableSetOf<Long>()
+    /** 全自動のかたまりを順に片づけるため */
+    private val autoLock = Mutex()
 
     private fun langs(st: Settings, mine: Boolean): Pair<Lang, Lang> {
         val me = Langs.of(st.myLang)
@@ -40,21 +56,24 @@ object Talk {
         return if (mine) me to them else them to me
     }
 
-    // ── 聞く ──
+    // ── 🎤 で聞く ──
 
     fun startListening(ctx: Context, mine: Boolean) {
         val st = Settings(ctx)
+        if (auto.value) stopAuto()
         if (listening.value != null) {
             stopListening(ctx)
             return
         }
         Speaker.stop()
-        val (from, _) = langs(st, mine)
+        val (from, to) = langs(st, mine)
         live.value = ""
         notice.value = ""
+        liveTurnId = null
         val l = Listener(
             ctx, from, st.autoStop,
             onText = { live.value = it },
+            onSegment = { seg -> segment(ctx, mine, from, to, seg) },
             onLevel = { level.value = it },
             onSilence = { stopListening(ctx) },
             onError = { notice.value = it },
@@ -65,15 +84,47 @@ object Talk {
         }
     }
 
+    /** 確定した区切りを、今の発言に足してすぐ訳す */
+    private fun segment(ctx: Context, mine: Boolean, from: Lang, to: Lang, seg: String) {
+        val l = listener ?: return
+        val id = liveTurnId ?: Store.newId().also {
+            liveTurnId = it
+            Store.put(Turn(it, mine, "", from.code, dstLang = to.code, busy = true))
+        }
+        Store.get(id)?.let { Store.put(it.copy(source = l.text)) }
+        // その場の文字は、確定した分を発言に移したので空にする
+        live.value = ""
+        val st = Settings(ctx)
+        scope.launch {
+            segLock.withLock {
+                if (id in finalized) return@withLock
+                val cur = Store.get(id) ?: return@withLock
+                val before = Store.turns.value.takeWhile { it.id != id }.filter { !it.busy }
+                // ここまでの訳も流れとして渡す
+                val sofar = if (cur.translation.isBlank()) before else before + cur.copy(source = cur.source.removeSuffix(seg).trim())
+                val tr = try {
+                    withContext(Dispatchers.IO) { Ai.translate(ctx, st, seg, from, to, sofar) }
+                } catch (e: Exception) {
+                    return@withLock
+                }
+                if (id in finalized) return@withLock
+                val now = Store.get(id) ?: return@withLock
+                Store.put(now.copy(translation = listOf(now.translation, tr).filter { it.isNotBlank() }.joinToString(Langs.joiner(to.code))))
+            }
+        }
+    }
+
     fun stopListening(ctx: Context) {
         val l = listener ?: return
         val mine = listening.value ?: return
-        listener = null
         l.stop { r ->
+            listener = null
             listening.value = null
             level.value = 0f
             live.value = ""
-            heard(ctx, mine, r)
+            val id = liveTurnId
+            liveTurnId = null
+            heard(ctx, mine, r, id)
         }
     }
 
@@ -83,23 +134,28 @@ object Talk {
         listening.value = null
         level.value = 0f
         live.value = ""
+        liveTurnId?.let { id -> if (Store.get(id)?.busy == true) Store.remove(id) }
+        liveTurnId = null
+        stopAuto()
     }
 
-    private fun heard(ctx: Context, mine: Boolean, r: Listener.Result) {
+    /** 話し終わった：聞き直して、全体を訳し直す（区切りごとの訳の修正） */
+    private fun heard(ctx: Context, mine: Boolean, r: Listener.Result, liveId: Long?) {
         val st = Settings(ctx)
         val (from, to) = langs(st, mine)
-        val wantRelisten = st.relisten && r.wav != null && r.seconds > 0.4 && Net.online(ctx)
+        val wantRelisten = st.relisten && r.wav != null && r.seconds > 0.4 && Net.online(ctx) && Ai.canTranscribe(st)
         if (r.text.isBlank() && !wantRelisten) {
+            liveId?.let { Store.remove(it) }
             notice.value = "聞き取れませんでした"
             return
         }
-        val t = Turn(Store.newId(), mine, r.text, from.code, dstLang = to.code, busy = true)
-        Store.put(t)
+        val id = liveId ?: Store.newId().also { Store.put(Turn(it, mine, r.text, from.code, dstLang = to.code, busy = true)) }
+        Store.get(id)?.let { Store.put(it.copy(source = r.text, busy = true)) }
         scope.launch {
             var text = r.text
             if (wantRelisten) {
                 try {
-                    val better = withContext(Dispatchers.IO) { Ai.transcribe(ctx, st, r.wav!!, from) }
+                    val better = withContext(Dispatchers.IO) { Ai.transcribe(ctx, st, r.wav!!, from).first }
                     if (better.isNotBlank()) text = better
                 } catch (e: Exception) {
                     // 聞き直せなくても、端末で聞き取った文字で続ける
@@ -107,12 +163,93 @@ object Talk {
                 }
             }
             if (text.isBlank()) {
-                Store.remove(t.id)
+                Store.remove(id)
                 if (notice.value.isEmpty()) notice.value = "聞き取れませんでした"
                 return@launch
             }
-            Store.put(t.copy(source = text))
-            translate(ctx, t.id)
+            finalized += id
+            Store.get(id)?.let { Store.put(it.copy(source = text)) }
+            translate(ctx, id)
+        }
+    }
+
+    // ── 全自動 ──
+
+    fun toggleAuto(ctx: Context) {
+        if (auto.value) stopAuto() else startAuto(ctx)
+    }
+
+    private fun startAuto(ctx: Context) {
+        val st = Settings(ctx)
+        if (listening.value != null) cancelListening()
+        if (!Ai.canTranscribe(st)) {
+            notice.value = "全自動には、聞き取りの AI（Groq か Cloudflare）のキーが要ります"
+            return
+        }
+        if (!Net.online(ctx)) {
+            notice.value = "全自動はネットが要ります"
+            return
+        }
+        notice.value = ""
+        val l = Listener(
+            ctx, null,
+            onLevel = { level.value = it },
+            onUtterance = { f, secs -> utterance(ctx, f, secs) },
+            paused = { Speaker.busy() },
+            onError = { notice.value = it },
+        )
+        if (l.start()) {
+            listener = l
+            auto.value = true
+        }
+    }
+
+    fun stopAuto() {
+        if (!auto.value) return
+        listener?.cancel()
+        listener = null
+        auto.value = false
+        level.value = 0f
+    }
+
+    /** よくある聞き違い（物音や無音を Whisper が文にしてしまうもの） */
+    private val ghosts = listOf(
+        "ご視聴ありがとうございました", "ご清聴ありがとうございました", "チャンネル登録", "字幕",
+        "thank you.", "thanks for watching", "thank you for watching", "bye.", "you",
+    )
+
+    private fun ghost(text: String, secs: Double): Boolean {
+        val t = text.trim().lowercase()
+        return t.isEmpty() || t.all { !it.isLetterOrDigit() } ||
+            (secs < 1.5 && ghosts.any { t == it || t.removeSuffix(".") == it.removeSuffix(".") || (it.length > 4 && t.contains(it)) })
+    }
+
+    private fun utterance(ctx: Context, wav: java.io.File, secs: Double) {
+        autoWorking.value += 1
+        scope.launch {
+            try {
+                autoLock.withLock {
+                    val st = Settings(ctx)
+                    val (text, code) = try {
+                        withContext(Dispatchers.IO) { Ai.transcribe(ctx, st, wav, null) }
+                    } catch (e: Exception) {
+                        notice.value = "聞き取れませんでした: ${e.message?.lines()?.firstOrNull()}"
+                        return@withLock
+                    } finally {
+                        wav.delete()
+                    }
+                    if (ghost(text, secs)) return@withLock
+                    // 言語で話し手を決める（自分の言語なら自分、それ以外は相手）
+                    val mine = code == st.myLang
+                    val (from, to) = langs(st, mine)
+                    val src = if (!mine && code.isNotEmpty()) Langs.of(code) else from
+                    val t = Turn(Store.newId(), mine, text, src.code, dstLang = to.code, busy = true)
+                    Store.put(t)
+                    translate(ctx, t.id)
+                }
+            } finally {
+                autoWorking.value -= 1
+            }
         }
     }
 
