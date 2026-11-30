@@ -40,11 +40,18 @@ class Settings(context: Context) {
     var partnerLang by str("partnerLang", "en")
 
     // ── 画面 ──
-    var themeColor: ThemeColor
-        get() = ThemeColor.of(p.getString("themeColor", "") ?: "")
+    /** 吹き出しと 🎤 の色 */
+    var myHue: Hue
+        get() = Hue.of(p.getString("myHue", "") ?: "", Hue.BLUE)
         set(v) {
-            p.edit().putString("themeColor", v.name).apply()
-            ThemeColor.current.value = v
+            p.edit().putString("myHue", v.name).apply()
+            Hue.current.value = v to partnerHue
+        }
+    var partnerHue: Hue
+        get() = Hue.of(p.getString("partnerHue", "") ?: "", Hue.ORANGE)
+        set(v) {
+            p.edit().putString("partnerHue", v.name).apply()
+            Hue.current.value = myHue to v
         }
     /** 向かい合わせ（上半分を逆さにして相手に向ける） */
     var faceToFace by bool("faceToFace", false)

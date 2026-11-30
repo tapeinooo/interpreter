@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -134,27 +135,22 @@ private fun CommonTab() {
     val them = Langs.of(st.partnerLang)
 
     Heading("画面")
-    Text("テーマの色", style = MaterialTheme.typography.labelLarge)
-    var tc by remember { mutableStateOf(st.themeColor) }
-    val dark = isSystemInDarkTheme()
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        ThemeColor.entries.forEach { c ->
-            val col = Color(if (dark) c.dark else c.light)
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.clickable { tc = c; st.themeColor = c },
-            ) {
-                Box(
-                    Modifier.size(36.dp).clip(CircleShape).background(col)
-                        .border(if (tc == c) 3.dp else 0.dp, MaterialTheme.colorScheme.onSurface, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (tc == c) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(20.dp))
-                }
-                Text(c.label, style = MaterialTheme.typography.labelSmall)
-            }
+    var myHue by remember { mutableStateOf(st.myHue) }
+    var partnerHue by remember { mutableStateOf(st.partnerHue) }
+    HuePicker("自分の吹き出しの色", myHue) { myHue = it; st.myHue = it }
+    HuePicker("相手の吹き出しの色", partnerHue) { partnerHue = it; st.partnerHue = it }
+    // 見本
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        val them = sideColors(false)
+        val mine = sideColors(true)
+        Card(colors = CardDefaults.cardColors(containerColor = them.bubble, contentColor = them.onBubble), modifier = Modifier.weight(1f)) {
+            Text("Hello!", modifier = Modifier.padding(10.dp))
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = mine.bubble, contentColor = mine.onBubble), modifier = Modifier.weight(1f)) {
+            Text("こんにちは！", modifier = Modifier.padding(10.dp))
         }
     }
+    if (myHue == partnerHue) Text("自分と相手が同じ色だと、見分けにくくなります", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     var face by remember { mutableStateOf(st.faceToFace) }
     Toggle("向かい合わせ", "上半分を逆さにして相手に向けます。机に置いて向かい合うとき。会話の画面の下の ⟲ でも切り替えられます", face) { face = it; st.faceToFace = it }
     var hold by remember { mutableStateOf(st.holdToTalk) }
@@ -255,6 +251,28 @@ private fun VoicePicker(st: Settings, lang: Lang, gender: String, label: String)
                         },
                     )
                 }
+            }
+        }
+    }
+}
+
+/** 吹き出しの色を選ぶ丸の並び */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HuePicker(label: String, value: Hue, onPick: (Hue) -> Unit) {
+    val dark = isSystemInDarkTheme()
+    Text(label, style = MaterialTheme.typography.labelLarge)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Hue.entries.forEach { h ->
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { onPick(h) }) {
+                Box(
+                    Modifier.size(36.dp).clip(CircleShape).background(Color(if (dark) h.darkButton else h.button))
+                        .border(if (value == h) 3.dp else 0.dp, MaterialTheme.colorScheme.onSurface, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (value == h) Icon(Icons.Filled.Check, null, tint = if (dark) Color.Black else Color.White, modifier = Modifier.size(20.dp))
+                }
+                Text(h.label, style = MaterialTheme.typography.labelSmall)
             }
         }
     }

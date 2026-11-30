@@ -141,31 +141,31 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** テーマの色（設定で選ぶ）。明るい画面用と暗い画面用 */
-enum class ThemeColor(val label: String, val light: Long, val dark: Long) {
-    TEAL("青緑", 0xFF2E6E8E, 0xFF8CCDEB),
-    BLUE("青", 0xFF3355AA, 0xFFAFC6FF),
-    GREEN("緑", 0xFF2E7D4F, 0xFF8FD8A8),
-    PURPLE("紫", 0xFF6A4C9C, 0xFFD0BCFF),
-    PINK("桃", 0xFFA03E6A, 0xFFFFB0CF),
-    BROWN("茶", 0xFF7A5A3A, 0xFFE2C29E),
-    GRAY("灰", 0xFF505A64, 0xFFC0C8D0);
+/** 吹き出しと 🎤 の色（設定で、自分と相手それぞれ選ぶ）。明るい画面用と暗い画面用 */
+enum class Hue(val label: String, val button: Long, val bubble: Long, val darkButton: Long, val darkBubble: Long) {
+    BLUE("青", 0xFF2E6E8E, 0xFFD6EAF4, 0xFF8CCDEB, 0xFF1E4658),
+    ORANGE("橙", 0xFFA85A1E, 0xFFF8E3D2, 0xFFF2B98A, 0xFF5A3618),
+    GREEN("緑", 0xFF2E7D4F, 0xFFD8F0E0, 0xFF8FD8A8, 0xFF1E4A30),
+    PURPLE("紫", 0xFF6A4C9C, 0xFFE8DEF8, 0xFFD0BCFF, 0xFF3E2E5E),
+    PINK("桃", 0xFFA03E6A, 0xFFFADCE8, 0xFFFFB0CF, 0xFF5E2440),
+    RED("赤", 0xFFA33A3A, 0xFFF8DADA, 0xFFFFB3AE, 0xFF5C2222),
+    YELLOW("黄", 0xFF8A6D00, 0xFFFFF1C2, 0xFFF2D16B, 0xFF4A3C00),
+    GRAY("灰", 0xFF505A64, 0xFFE2E6EA, 0xFFC0C8D0, 0xFF3A4048);
 
     companion object {
-        fun of(name: String) = entries.firstOrNull { it.name == name } ?: TEAL
-        /** いまの色（変えたらすぐ画面に出る） */
-        val current = kotlinx.coroutines.flow.MutableStateFlow(TEAL)
+        fun of(name: String, def: Hue) = entries.firstOrNull { it.name == name } ?: def
+        /** いまの色（自分, 相手）。変えたらすぐ画面に出る */
+        val current = kotlinx.coroutines.flow.MutableStateFlow(BLUE to ORANGE)
     }
 }
 
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
-    val tc by ThemeColor.current.collectAsState()
     val scheme = if (dark) {
-        darkColorScheme(primary = Color(tc.dark), secondary = Color(0xFFB5C9D4))
+        darkColorScheme(primary = Color(0xFF8CCDEB), secondary = Color(0xFFB5C9D4))
     } else {
-        lightColorScheme(primary = Color(tc.light), secondary = Color(0xFF4F6370))
+        lightColorScheme(primary = Color(0xFF2E6E8E), secondary = Color(0xFF4F6370))
     }
     MaterialTheme(colorScheme = scheme, content = content)
 }
@@ -177,17 +177,18 @@ fun BigText(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalDensity provides Density(d.density, d.fontScale * 1.2f), content = content)
 }
 
-/** 自分と相手の色（🎤 と吹き出しでそろえる）。自分＝青、相手＝橙 */
+/** 自分と相手の色（🎤 と吹き出しでそろえる）。設定で選んだ色（はじめは自分＝青、相手＝橙） */
 data class SideColors(val button: Color, val onButton: Color, val bubble: Color, val onBubble: Color)
 
 @Composable
 fun sideColors(mine: Boolean): SideColors {
     val dark = isSystemInDarkTheme()
-    return when {
-        mine && !dark -> SideColors(Color(0xFF2E6E8E), Color.White, Color(0xFFD6EAF4), Color(0xFF10232D))
-        mine -> SideColors(Color(0xFF8CCDEB), Color(0xFF00344A), Color(0xFF1E4658), Color(0xFFE3F2F9))
-        !dark -> SideColors(Color(0xFFA85A1E), Color.White, Color(0xFFF8E3D2), Color(0xFF2E1706))
-        else -> SideColors(Color(0xFFF2B98A), Color(0xFF4A2400), Color(0xFF5A3618), Color(0xFFFBEBDD))
+    val pair by Hue.current.collectAsState()
+    val h = if (mine) pair.first else pair.second
+    return if (dark) {
+        SideColors(Color(h.darkButton), Color(0xFF101418), Color(h.darkBubble), Color(0xFFF2F4F6))
+    } else {
+        SideColors(Color(h.button), Color.White, Color(h.bubble), Color(0xFF1A1C1E))
     }
 }
 

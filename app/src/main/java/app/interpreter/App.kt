@@ -7,6 +7,6 @@ class App : Application() {
         super.onCreate()
         Store.init(this)
         Speaker.init(this)
-        ThemeColor.current.value = Settings(this).themeColor
+        Settings(this).let { Hue.current.value = it.myHue to it.partnerHue }
     }
 }
