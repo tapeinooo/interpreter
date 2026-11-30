@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2つの吹き出し（左＝相手、右＝自分）。中央の円（直径 66）に収まる大きさ -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 左上の吹き出し -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M30,34 H60 A4,4 0 0 1 64,38 V54 A4,4 0 0 1 60,58 H42 L35,65 V58 H30 A4,4 0 0 1 26,54 V38 A4,4 0 0 1 30,34 Z" />
+    <!-- 右下の吹き出し -->
+    <path
+        android:fillAlpha="0.8"
+        android:fillColor="#FFFFFF"
+        android:pathData="M78,50 H48 A4,4 0 0 0 44,54 V70 A4,4 0 0 0 48,74 H66 L73,81 V74 H78 A4,4 0 0 0 82,70 V54 A4,4 0 0 0 78,50 Z" />
+</vector>

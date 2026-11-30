@@ -1,0 +1,91 @@
+package app.interpreter
+
+import android.content.Context
+import kotlin.properties.ReadWriteProperty
+import kotlin.reflect.KProperty
+
+/** 回答案の調子（ON/OFF できる） */
+enum class ReplyStyle(val label: String, val ask: String) {
+    SHORT("短く", "a short, simple reply"),
+    POLITE("ていねい", "a polite, courteous reply"),
+    QUESTION("質問で返す", "a reply that asks a natural follow-up question"),
+}
+
+class Settings(context: Context) {
+    private val p = context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    private fun str(key: String, def: String) = object : ReadWriteProperty<Any?, String> {
+        override fun getValue(thisRef: Any?, property: KProperty<*>): String = p.getString(key, def) ?: def
+        override fun setValue(thisRef: Any?, property: KProperty<*>, value: String) {
+            p.edit().putString(key, value).apply()
+        }
+    }
+
+    private fun bool(key: String, def: Boolean) = object : ReadWriteProperty<Any?, Boolean> {
+        override fun getValue(thisRef: Any?, property: KProperty<*>): Boolean = p.getBoolean(key, def)
+        override fun setValue(thisRef: Any?, property: KProperty<*>, value: Boolean) {
+            p.edit().putBoolean(key, value).apply()
+        }
+    }
+
+    private fun float(key: String, def: Float) = object : ReadWriteProperty<Any?, Float> {
+        override fun getValue(thisRef: Any?, property: KProperty<*>): Float = p.getFloat(key, def)
+        override fun setValue(thisRef: Any?, property: KProperty<*>, value: Float) {
+            p.edit().putFloat(key, value).apply()
+        }
+    }
+
+    // ── 言語 ──
+    var myLang by str("myLang", "ja")
+    var partnerLang by str("partnerLang", "en")
+
+    // ── 読み上げ ──
+    /** 自分の言葉の訳（相手の言語）を自動で読み上げる */
+    var speakMine by bool("speakMine", true)
+    /** 相手の言葉の訳（自分の言語）を自動で読み上げる */
+    var speakPartner by bool("speakPartner", true)
+    var speechRate by float("speechRate", 1.0f)
+    /** 言語ごとの声の名前（空＝端末のおすすめ） */
+    fun voice(lang: String): String = p.getString("voice_$lang", "") ?: ""
+    fun setVoice(lang: String, name: String) = p.edit().putString("voice_$lang", name).apply()
+
+    // ── 聞き取り ──
+    /** 話し終わったら自動で止める */
+    var autoStop by bool("autoStop", true)
+    /** ネットがあれば、話し終わったあと Whisper で聞き直す */
+    var relisten by bool("relisten", true)
+
+    // ── 回答案 ──
+    fun styleOn(s: ReplyStyle): Boolean = p.getBoolean("style_${s.name}", true)
+    fun setStyle(s: ReplyStyle, on: Boolean) = p.edit().putBoolean("style_${s.name}", on).apply()
+    val styles: List<ReplyStyle> get() = ReplyStyle.entries.filter { styleOn(it) }
+
+    // ── AI のキー（端末の中だけに保存） ──
+    var groqKey by str("groqKey", "")
+    var geminiKey by str("geminiKey", "")
+    var openRouterKey by str("openRouterKey", "")
+    var cfAccountId by str("cfAccountId", "")
+    var cfToken by str("cfToken", "")
+
+    /** 訳と回答案に使うモデルの順番（1行に「groq:モデル名」「gemini:モデル名」「openrouter:モデル名」） */
+    var chatModels by str("chatModels", DEFAULT_CHAT)
+    /** 聞き直しに使うモデルの順番（「groq:モデル名」か「cloudflare」） */
+    var sttModels by str("sttModels", DEFAULT_STT)
+
+    companion object {
+        val DEFAULT_CHAT = """
+groq:openai/gpt-oss-120b
+groq:moonshotai/kimi-k2-instruct
+groq:llama-3.3-70b-versatile
+gemini:gemini-2.5-flash-lite
+gemini:gemini-2.5-flash
+openrouter:meta-llama/llama-3.3-70b-instruct:free
+""".trim()
+
+        val DEFAULT_STT = """
+groq:whisper-large-v3-turbo
+groq:whisper-large-v3
+cloudflare
+""".trim()
+    }
+}

@@ -1,0 +1,478 @@
+package app.interpreter
+
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // 起動時に新しい版があるか確かめる（あればホームの上に出る）
+        Thread { Updater.check() }.start()
+        setContent {
+            AppTheme {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    var settings by remember { mutableStateOf(false) }
+                    Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                        if (settings) {
+                            BackHandler { settings = false }
+                            SettingsScreen(onBack = { settings = false })
+                        } else {
+                            MainScreen(onSettings = { settings = true })
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // 画面を離れたら聞くのをやめる（マイクを開けたままにしない）
+        Talk.cancelListening()
+    }
+}
+
+@Composable
+fun AppTheme(content: @Composable () -> Unit) {
+    val dark = isSystemInDarkTheme()
+    val scheme = if (dark) {
+        darkColorScheme(primary = Color(0xFF8CCDEB), secondary = Color(0xFFB5C9D4))
+    } else {
+        lightColorScheme(primary = Color(0xFF2E6E8E), secondary = Color(0xFF4F6370))
+    }
+    MaterialTheme(colorScheme = scheme, content = content)
+}
+
+private fun copy(ctx: Context, text: String) {
+    val cm = ctx.getSystemService(ClipboardManager::class.java) ?: return
+    cm.setPrimaryClip(ClipData.newPlainText("text", text))
+}
+
+// ─────────────────────────────── 会話の画面 ───────────────────────────────
+
+/** 消したあとに出す「元に戻す」 */
+private data class Undo(val label: String, val action: () -> Unit)
+
+@Composable
+fun MainScreen(onSettings: () -> Unit) {
+    val ctx = LocalContext.current
+    val st = remember { Settings(ctx) }
+    val turns by Store.turns.collectAsState()
+    val listening by Talk.listening.collectAsState()
+    val live by Talk.live.collectAsState()
+    val level by Talk.level.collectAsState()
+    val notice by Talk.notice.collectAsState()
+    val suggestions by Talk.suggestions.collectAsState()
+    val speaking by Speaker.speaking.collectAsState()
+
+    var partnerCode by remember { mutableStateOf(st.partnerLang) }
+    val me = Langs.of(st.myLang)
+    val them = Langs.of(partnerCode)
+
+    var input by remember { mutableStateOf("") }
+    var typedMine by remember { mutableStateOf(true) }
+    var editingId by remember { mutableStateOf<Long?>(null) }
+    var openId by remember { mutableStateOf<Long?>(null) }
+    var confirmClear by remember { mutableStateOf(false) }
+    var undo by remember { mutableStateOf<Undo?>(null) }
+    var pendingMic by remember { mutableStateOf<Boolean?>(null) }
+
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        val who = pendingMic
+        pendingMic = null
+        if (ok && who != null) Talk.startListening(ctx, who) else if (!ok) Talk.notice.value = "マイクを使う許可がないと聞き取れません"
+    }
+    fun mic(mine: Boolean) {
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            Talk.startListening(ctx, mine)
+        } else {
+            pendingMic = mine
+            micPermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    // 「元に戻す」はしばらくしたら消す
+    LaunchedEffect(undo) {
+        if (undo != null) {
+            delay(8_000)
+            undo = null
+        }
+    }
+
+    val listState = rememberLazyListState()
+    // 新しい発言が来たら、いちばん上（新しいほう）を見せる
+    LaunchedEffect(turns.size) { if (turns.isNotEmpty()) listState.animateScrollToItem(0) }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+        // ── 上の帯：言語・片づけ・設定 ──
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LangPicker(me, them) { code ->
+                partnerCode = code
+                st.partnerLang = code
+            }
+            Spacer(Modifier.weight(1f))
+            Text("v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+            if (confirmClear) {
+                // 片づける前に、その場で一度確かめる（✕ は左、✓ は右端）
+                Text("片づける？", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 6.dp))
+                IconButton(onClick = { confirmClear = false }) { Icon(Icons.Filled.Close, "やめる") }
+                IconButton(onClick = {
+                    confirmClear = false
+                    Store.clearToTrash()
+                    Talk.suggestions.value = emptyMap()
+                    undo = Undo("ゴミ箱に入れました") { Store.trash.value.firstOrNull()?.let { Store.restore(it) } }
+                }) { Icon(Icons.Filled.Check, "片づける", tint = MaterialTheme.colorScheme.primary) }
+            } else {
+                IconButton(onClick = { confirmClear = true }, enabled = turns.isNotEmpty()) {
+                    Icon(Icons.Filled.DeleteSweep, "会話を片づける")
+                }
+                IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, "設定") }
+            }
+        }
+
+        UpdateBanner()
+
+        // ── マイク：自分と相手 ──
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            MicButton(
+                label = "自分", sub = me.self, active = listening == true, other = listening == false,
+                modifier = Modifier.weight(1f),
+            ) { mic(true) }
+            MicButton(
+                label = "相手", sub = them.self, active = listening == false, other = listening == true,
+                modifier = Modifier.weight(1f),
+            ) { mic(false) }
+        }
+
+        // 聞いている間：声の大きさと、その場の文字
+        if (listening != null) {
+            LinearProgressIndicator(
+                progress = { level },
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(3.dp),
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    live.ifEmpty { "聞いています…" },
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.weight(1f).padding(vertical = 6.dp),
+                )
+                IconButton(onClick = { Talk.cancelListening() }) { Icon(Icons.Filled.Close, "やめる") }
+            }
+        }
+
+        // ── 文字で入れる ──
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+            if (editingId == null) {
+                FilterChip(
+                    selected = true,
+                    onClick = { typedMine = !typedMine },
+                    label = { Text(if (typedMine) "自分" else "相手") },
+                    leadingIcon = { Icon(Icons.Filled.SwapHoriz, null, Modifier.size(16.dp)) },
+                )
+                Spacer(Modifier.width(6.dp))
+            }
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it },
+                modifier = Modifier.weight(1f),
+                placeholder = {
+                    Text(
+                        if (editingId != null) "直す" else if (typedMine) "${me.name}で入力" else "${them.self}",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                },
+                maxLines = 4,
+            )
+            if (editingId != null || input.isNotEmpty()) {
+                IconButton(onClick = { input = ""; editingId = null }) { Icon(Icons.Filled.Close, "やめる") }
+            }
+            IconButton(enabled = input.isNotBlank(), onClick = {
+                val id = editingId
+                if (id != null) Talk.edit(ctx, id, input) else Talk.submit(ctx, input, typedMine)
+                input = ""
+                editingId = null
+            }) { Icon(Icons.Filled.Check, "訳す", tint = if (input.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline) }
+        }
+
+        // ── 知らせ・元に戻す ──
+        if (notice.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(notice, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                IconButton(onClick = { Talk.notice.value = "" }) { Icon(Icons.Filled.Close, "閉じる", Modifier.size(18.dp)) }
+            }
+        }
+        undo?.let { u ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(u.label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                TextButton(onClick = { u.action(); undo = null }) { Text("元に戻す") }
+            }
+        }
+
+        HorizontalDivider(Modifier.padding(vertical = 6.dp))
+
+        // ── 会話（新しいものが上） ──
+        if (turns.isEmpty()) {
+            Text(
+                "🎤 を押して話すか、文字を入れて ✓。\n相手の言葉の 💡 で、返事の案が出ます。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.outline,
+                modifier = Modifier.padding(16.dp),
+            )
+        }
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(turns.asReversed(), key = { it.id }) { t ->
+                TurnItem(
+                    t = t,
+                    open = openId == t.id,
+                    speaking = speaking == t.id,
+                    suggest = suggestions[t.id],
+                    onToggle = { openId = if (openId == t.id) null else t.id },
+                    onSpeak = { Talk.speak(ctx, t) },
+                    onRetry = { Talk.retranslate(ctx, t.id) },
+                    onEdit = { editingId = t.id; input = t.source; openId = null },
+                    onCopy = { copy(ctx, t.translation.ifBlank { t.source }) },
+                    onDelete = {
+                        openId = null
+                        Store.remove(t.id)?.let { (pos, old) -> undo = Undo("消しました") { Store.undoRemove(pos, old) } }
+                    },
+                    onSuggest = { Talk.suggest(ctx, t.id) },
+                    onCloseSuggest = { Talk.closeSuggestions(t.id) },
+                    onUseReply = { r -> Talk.useReply(ctx, t.id, r) },
+                    onEditReply = { r -> editingId = null; typedMine = true; input = r.mine },
+                )
+            }
+            item { Spacer(Modifier.height(24.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun LangPicker(me: Lang, them: Lang, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }) {
+            Text("${me.name} ⇄ ${them.name}", style = MaterialTheme.typography.titleMedium)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            Langs.all.filter { it.code != me.code }.forEach { l ->
+                DropdownMenuItem(
+                    text = { Text("${l.name}（${l.self}）") },
+                    trailingIcon = { if (l.code == them.code) Icon(Icons.Filled.Check, null) },
+                    onClick = { open = false; onPick(l.code) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MicButton(label: String, sub: String, active: Boolean, other: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val colors = if (active) {
+        ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+    } else {
+        ButtonDefaults.buttonColors()
+    }
+    Button(onClick = onClick, enabled = !other, colors = colors, modifier = modifier.height(64.dp), shape = RoundedCornerShape(16.dp)) {
+        Icon(if (active) Icons.Filled.Stop else Icons.Filled.Mic, null)
+        Spacer(Modifier.width(6.dp))
+        Column {
+            Text(label, fontWeight = FontWeight.Bold)
+            Text(sub, style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+@Composable
+private fun TurnItem(
+    t: Turn,
+    open: Boolean,
+    speaking: Boolean,
+    suggest: Suggest?,
+    onToggle: () -> Unit,
+    onSpeak: () -> Unit,
+    onRetry: () -> Unit,
+    onEdit: () -> Unit,
+    onCopy: () -> Unit,
+    onDelete: () -> Unit,
+    onSuggest: () -> Unit,
+    onCloseSuggest: () -> Unit,
+    onUseReply: (Reply) -> Unit,
+    onEditReply: (Reply) -> Unit,
+) {
+    val bg = if (t.mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (t.mine) Alignment.End else Alignment.Start) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = bg),
+            modifier = Modifier.widthIn(max = 340.dp).clickable { onToggle() },
+        ) {
+            Column(Modifier.padding(10.dp)) {
+                Text(
+                    (if (t.mine) "自分" else "相手") + "　" + t.source.ifBlank { "…" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                when {
+                    t.busy -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                        CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(6.dp))
+                        Text("訳しています…", style = MaterialTheme.typography.bodySmall)
+                    }
+                    t.error.isNotEmpty() -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(t.error.lines().first(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f, fill = false))
+                        IconButton(onClick = onRetry) { Icon(Icons.Filled.Refresh, "訳し直す") }
+                    }
+                    else -> Text(t.translation, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 2.dp))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (open) {
+                        IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, "消す") }
+                        IconButton(onClick = onCopy) { Icon(Icons.Filled.ContentCopy, "写す") }
+                        IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, "直す") }
+                    }
+                    if (!t.mine && t.translation.isNotBlank()) {
+                        IconButton(onClick = if (suggest == null) onSuggest else onCloseSuggest) {
+                            Icon(Icons.Filled.Lightbulb, "返事の案", tint = if (suggest != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    if (t.translation.isNotBlank()) {
+                        IconButton(onClick = onSpeak) {
+                            Icon(
+                                if (speaking) Icons.Filled.Stop else Icons.AutoMirrored.Filled.VolumeUp, "読み上げ",
+                                tint = if (speaking) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (suggest != null) Suggestions(suggest, onRetry = onSuggest, onClose = onCloseSuggest, onUse = onUseReply, onEdit = onEditReply)
+    }
+}
+
+@Composable
+private fun Suggestions(s: Suggest, onRetry: () -> Unit, onClose: () -> Unit, onUse: (Reply) -> Unit, onEdit: (Reply) -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(top = 4.dp, start = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        when (s) {
+            Suggest.Loading -> Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(6.dp))
+                Text("返事の案を考えています…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "やめる") }
+            }
+            is Suggest.Failed -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(s.message.lines().first(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "閉じる") }
+                IconButton(onClick = onRetry) { Icon(Icons.Filled.Refresh, "もう一度") }
+            }
+            is Suggest.Done -> {
+                s.replies.forEach { r ->
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 10.dp)) {
+                            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                                Text(r.style.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                                Text(r.mine, style = MaterialTheme.typography.bodyMedium)
+                                Text(r.theirs, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            IconButton(onClick = { onEdit(r) }) { Icon(Icons.Filled.Edit, "直してから使う") }
+                            IconButton(onClick = { onUse(r) }) { Icon(Icons.Filled.Check, "これで返す", tint = MaterialTheme.colorScheme.primary) }
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.weight(1f))
+                    IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "閉じる") }
+                    IconButton(onClick = onRetry) { Icon(Icons.Filled.Refresh, "ほかの案") }
+                }
+            }
+        }
+    }
+}

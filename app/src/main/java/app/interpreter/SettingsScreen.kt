@@ -1,0 +1,302 @@
+package app.interpreter
+
+import android.content.Intent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val TABS = listOf("よく使う", "AI モデル", "ゴミ箱", "最初の設定")
+
+@Composable
+fun SettingsScreen(onBack: () -> Unit) {
+    var tab by remember { mutableIntStateOf(0) }
+    Column(Modifier.fillMaxSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "戻る") }
+            Text("設定", style = MaterialTheme.typography.titleLarge)
+        }
+        Column(Modifier.padding(horizontal = 16.dp)) { UpdateSection() }
+        TabRow(selectedTabIndex = tab, modifier = Modifier.padding(top = 8.dp)) {
+            TABS.forEachIndexed { i, name ->
+                Tab(selected = tab == i, onClick = { tab = i }, text = { Text(name, maxLines = 1) })
+            }
+        }
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            when (tab) {
+                0 -> CommonTab()
+                1 -> ModelsTab()
+                2 -> TrashTab()
+                else -> SetupTab()
+            }
+        }
+    }
+}
+
+@Composable
+private fun Toggle(label: String, help: String = "", value: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(label)
+            if (help.isNotEmpty()) Text(help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+        }
+        Switch(checked = value, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun Heading(text: String) {
+    Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
+}
+
+// ── よく使う ──
+
+@Composable
+private fun CommonTab() {
+    val ctx = LocalContext.current
+    val st = remember { Settings(ctx) }
+    val me = Langs.of(st.myLang)
+    val them = Langs.of(st.partnerLang)
+
+    Heading("読み上げ")
+    var speakMine by remember { mutableStateOf(st.speakMine) }
+    Toggle("自分の言葉を${them.name}で読み上げる", "訳ができたらすぐ", speakMine) { speakMine = it; st.speakMine = it }
+    var speakPartner by remember { mutableStateOf(st.speakPartner) }
+    Toggle("相手の言葉を${me.name}で読み上げる", "訳ができたらすぐ", speakPartner) { speakPartner = it; st.speakPartner = it }
+    var rate by remember { mutableStateOf(st.speechRate) }
+    Text("速さ ${"%.1f".format(rate)} 倍")
+    Slider(value = rate, onValueChange = { rate = it }, onValueChangeFinished = { st.speechRate = rate }, valueRange = 0.5f..1.5f, steps = 9)
+    VoicePicker(st, me)
+    VoicePicker(st, them)
+
+    HorizontalDivider()
+    Heading("返事の案（💡）")
+    ReplyStyle.entries.forEach { s ->
+        var on by remember { mutableStateOf(st.styleOn(s)) }
+        Toggle(s.label, value = on) { on = it; st.setStyle(s, it) }
+    }
+
+    HorizontalDivider()
+    Heading("聞き取り")
+    var autoStop by remember { mutableStateOf(st.autoStop) }
+    Toggle("話し終わったら自動で止める", "少し黙ると止まって訳します。OFF なら 🎤 をもう一度押して止めます", autoStop) { autoStop = it; st.autoStop = it }
+    var relisten by remember { mutableStateOf(st.relisten) }
+    Toggle("ネットがあれば聞き直す", "話し終わったあと Whisper（Groq）で聞き直して、より正確にします", relisten) { relisten = it; st.relisten = it }
+}
+
+@Composable
+private fun VoicePicker(st: Settings, lang: Lang) {
+    val voices = remember(lang.code) { Speaker.voices(lang) }
+    var current by remember { mutableStateOf(st.voice(lang.code)) }
+    var open by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("${lang.name}の声", modifier = Modifier.weight(1f))
+        Column {
+            TextButton(onClick = { open = true }, enabled = voices.isNotEmpty()) {
+                Text(if (voices.isEmpty()) "声がありません" else current.ifEmpty { "おまかせ" }, maxLines = 1)
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                DropdownMenuItem(text = { Text("おまかせ") }, onClick = { open = false; current = ""; st.setVoice(lang.code, "") })
+                voices.forEach { v ->
+                    DropdownMenuItem(
+                        text = { Text(v.name + if (v.isNetworkConnectionRequired) "（ネット）" else "") },
+                        onClick = {
+                            open = false
+                            current = v.name
+                            st.setVoice(lang.code, v.name)
+                            Speaker.speak(st, if (lang.code == "ja") "こんにちは。よろしくお願いします。" else "Hello, nice to meet you.", lang, -1)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ── AI モデル ──
+
+@Composable
+private fun ModelsTab() {
+    val ctx = LocalContext.current
+    val st = remember { Settings(ctx) }
+    Text(
+        "上から順に使います。制限にかかったら次へ。遅いもの（いつも 6 秒以上）は自動で後ろに回します。\n1行に「groq:モデル名」「gemini:モデル名」「openrouter:モデル名」。",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    var chat by remember { mutableStateOf(st.chatModels) }
+    Heading("訳と返事の案")
+    OutlinedTextField(chat, { chat = it; st.chatModels = it }, modifier = Modifier.fillMaxWidth(), minLines = 4)
+    Speeds(st.chatModels)
+    TextButton(onClick = { chat = Settings.DEFAULT_CHAT; st.chatModels = chat }) { Text("はじめの順に戻す") }
+
+    var stt by remember { mutableStateOf(st.sttModels) }
+    Heading("聞き直し")
+    Text("「groq:モデル名」か「cloudflare」", style = MaterialTheme.typography.bodySmall)
+    OutlinedTextField(stt, { stt = it; st.sttModels = it }, modifier = Modifier.fillMaxWidth(), minLines = 3)
+    Speeds(st.sttModels)
+    TextButton(onClick = { stt = Settings.DEFAULT_STT; st.sttModels = stt }) { Text("はじめの順に戻す") }
+
+    OutlinedButton(onClick = { Cooldown.clear() }) { Text("休み中のモデルを使えるように戻す") }
+}
+
+@Composable
+private fun Speeds(lines: String) {
+    val ctx = LocalContext.current
+    val text = Cand.parse(lines).joinToString("\n") { c ->
+        val ms = Ai.avgMs(ctx, c)
+        val rest = Cooldown.remainingMs(c.key)
+        "・${c.key}：" + (if (ms != null) "%.1f 秒".format(ms / 1000.0) else "まだ使っていない") +
+            (if (rest > 0) "（休み中 あと${rest / 60_000 + 1}分）" else "")
+    }
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+}
+
+// ── ゴミ箱 ──
+
+@Composable
+private fun TrashTab() {
+    val trash by Store.trash.collectAsState()
+    var confirm by remember { mutableStateOf<Trashed?>(null) }
+    val fmt = remember { SimpleDateFormat("M/d HH:mm", Locale.JAPAN) }
+    Text("片づけた会話は 30 日ここに残ります。↺ で戻せます。", style = MaterialTheme.typography.bodySmall)
+    if (trash.isEmpty()) Text("空です", color = MaterialTheme.colorScheme.outline)
+    trash.forEach { c ->
+        Card(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 12.dp)) {
+                Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                    Text("${fmt.format(Date(c.turns.firstOrNull()?.time ?: c.trashedAt))}・${c.turns.size} 件", style = MaterialTheme.typography.labelMedium)
+                    Text(c.turns.firstOrNull()?.source.orEmpty(), maxLines = 1, style = MaterialTheme.typography.bodySmall)
+                }
+                if (confirm === c) {
+                    // 戻せない操作は、その場で一度確かめる
+                    Text("完全に消す？", style = MaterialTheme.typography.bodySmall)
+                    IconButton(onClick = { confirm = null }) { Icon(Icons.Filled.Close, "やめる") }
+                    IconButton(onClick = { Store.deleteForever(c); confirm = null }) { Icon(Icons.Filled.Check, "消す", tint = MaterialTheme.colorScheme.error) }
+                } else {
+                    IconButton(onClick = { confirm = c }) { Icon(Icons.Filled.Delete, "完全に消す") }
+                    IconButton(onClick = { Store.restore(c) }) { Icon(Icons.Filled.Restore, "戻す", tint = MaterialTheme.colorScheme.primary) }
+                }
+            }
+        }
+    }
+}
+
+// ── 最初の設定 ──
+
+@Composable
+private fun KeyField(label: String, initial: String, onChange: (String) -> Unit) {
+    var v by remember { mutableStateOf(initial) }
+    var show by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value = v,
+        onValueChange = { v = it.trim(); onChange(v) },
+        label = { Text(label) },
+        singleLine = true,
+        visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        trailingIcon = {
+            IconButton(onClick = { show = !show }) {
+                Icon(if (show) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, "見せる")
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun SetupTab() {
+    val ctx = LocalContext.current
+    val st = remember { Settings(ctx) }
+    val scope = rememberCoroutineScope()
+    var result by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+
+    Heading("AI のキー")
+    Text("キーはこの端末の中だけに保存します。", style = MaterialTheme.typography.bodySmall)
+    KeyField("Groq（訳・聞き直し。いちばん速い）", st.groqKey) { st.groqKey = it }
+    KeyField("Gemini（訳の予備）", st.geminiKey) { st.geminiKey = it }
+    KeyField("OpenRouter（訳の予備）", st.openRouterKey) { st.openRouterKey = it }
+    KeyField("Cloudflare のアカウント ID（聞き直しの予備）", st.cfAccountId) { st.cfAccountId = it }
+    KeyField("Cloudflare の API トークン", st.cfToken) { st.cfToken = it }
+    OutlinedButton(enabled = !busy, onClick = {
+        scope.launch {
+            busy = true
+            result = "確かめています…"
+            result = withContext(Dispatchers.IO) { Ai.test(st) }
+            busy = false
+        }
+    }) { Text("つながるか確かめる") }
+    if (result.isNotEmpty()) Text(result, style = MaterialTheme.typography.bodySmall)
+
+    HorizontalDivider()
+    Heading("端末の中の聞き取り・読み上げ")
+    Text("ネットがなくても聞き取れるよう、言語のモデルを入れておきます（Android 13 以上）。", style = MaterialTheme.typography.bodySmall)
+    var prep by remember { mutableStateOf("") }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(Langs.of(st.myLang), Langs.of(st.partnerLang)).forEach { l ->
+            OutlinedButton(onClick = { prep = LocalRecognizer.prepareModel(ctx, l) }) { Text("${l.name}を準備") }
+        }
+    }
+    if (prep.isNotEmpty()) Text(prep, style = MaterialTheme.typography.bodySmall)
+    OutlinedButton(onClick = {
+        runCatching {
+            ctx.startActivity(Intent("com.android.settings.TTS_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }) { Text("端末の読み上げの設定を開く") }
+    Text(
+        "読み上げの声が足りないときは、ここで声のデータを入れてください。",
+        style = MaterialTheme.typography.bodySmall,
+    )
+}
