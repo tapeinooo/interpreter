@@ -24,6 +24,7 @@ object Langs {
         Lang("pt", "pt-BR", "ポルトガル語", "Português", "Portuguese"),
         Lang("fr", "fr-FR", "フランス語", "Français", "French"),
         Lang("de", "de-DE", "ドイツ語", "Deutsch", "German"),
+        Lang("da", "da-DK", "デンマーク語", "Dansk", "Danish"),
         Lang("vi", "vi-VN", "ベトナム語", "Tiếng Việt", "Vietnamese"),
         Lang("tl", "fil-PH", "タガログ語", "Tagalog", "Tagalog (Filipino)"),
     )

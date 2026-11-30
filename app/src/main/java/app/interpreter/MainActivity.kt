@@ -12,6 +12,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -81,6 +84,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material3.Checkbox
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -179,6 +184,7 @@ fun MainScreen(onSettings: () -> Unit) {
     val speaking by Speaker.speaking.collectAsState()
 
     var partnerCode by remember { mutableStateOf(st.partnerLang) }
+    var autoLangs by remember { mutableStateOf(st.autoLangs) }
     val me = Langs.of(st.myLang)
     val them = Langs.of(partnerCode)
 
@@ -359,38 +365,25 @@ fun MainScreen(onSettings: () -> Unit) {
         // ── マイク：自分（自分の言語）と相手（英語） ──
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
             if (auto) {
-                // 全自動：ボタン1つ（押すと止まる）
-                Button(
+                // 全自動：ボタン1つ（押すと止まる。長押しで聞く言語）
+                AutoButton(
+                    running = true, enabled = true, langs = autoLangs, me = me.code, them = them.code,
+                    modifier = Modifier.weight(1f),
+                    onToggleLang = { code, on -> st.setAutoLang(code, on); autoLangs = st.autoLangs },
                     onClick = { Talk.stopAuto() },
-                    modifier = Modifier.weight(1f).height(76.dp),
-                    shape = RoundedCornerShape(16.dp),
-                ) {
-                    Icon(Icons.Filled.Stop, null, Modifier.size(28.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Column {
-                        Text("Auto", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                        Text(st.autoLangs.joinToString(" ") { it.uppercase() } + "　全自動を止める", style = MaterialTheme.typography.labelMedium)
-                    }
-                }
+                )
             } else {
                 // 相手は左、自分は右（吹き出しと同じ側）。まん中は全自動
                 MicButton(
                     mine = false, label = "Speak", sub = them.self, active = listening == false, other = listening == true,
                     modifier = Modifier.weight(1f),
                 ) { mic(false) }
-                OutlinedButton(
+                AutoButton(
+                    running = false, enabled = listening == null, langs = autoLangs, me = me.code, them = them.code,
+                    modifier = Modifier,
+                    onToggleLang = { code, on -> st.setAutoLang(code, on); autoLangs = st.autoLangs },
                     onClick = { autoMode() },
-                    enabled = listening == null,
-                    modifier = Modifier.height(76.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp),
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Filled.Hearing, null)
-                        Text("Auto", style = MaterialTheme.typography.labelMedium)
-                        Text(st.autoLangs.joinToString(" ") { it.uppercase() }, style = MaterialTheme.typography.labelSmall)
-                    }
-                }
+                )
                 MicButton(
                     mine = true, label = "話す", sub = me.self, active = listening == true, other = listening == false,
                     modifier = Modifier.weight(1f),
@@ -403,6 +396,7 @@ fun MainScreen(onSettings: () -> Unit) {
             LangPicker(me, them) { code ->
                 partnerCode = code
                 st.partnerLang = code
+                autoLangs = st.autoLangs
             }
             Spacer(Modifier.weight(1f))
             if (confirmClear) {
@@ -439,6 +433,81 @@ private fun LangPicker(me: Lang, them: Lang, onPick: (String) -> Unit) {
                     text = { Text("${l.english}（${l.self}）") },
                     trailingIcon = { if (l.code == them.code) Icon(Icons.Filled.Check, null) },
                     onClick = { open = false; onPick(l.code) },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 全自動のボタン。押すと始める（動いている間は止める）。長押しで、聞く言語の一覧をその場に出して選ぶ。
+ * 自分と相手の言語はいつも入るので外せない。
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AutoButton(
+    running: Boolean,
+    enabled: Boolean,
+    langs: List<String>,
+    me: String,
+    them: String,
+    modifier: Modifier,
+    onToggleLang: (String, Boolean) -> Unit,
+    onClick: () -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(16.dp)
+    val codes = langs.joinToString(" ") { it.uppercase() }
+    val bg = if (running) MaterialTheme.colorScheme.primary else Color.Transparent
+    val fg = when {
+        running -> MaterialTheme.colorScheme.onPrimary
+        enabled -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.outline
+    }
+    Box(modifier) {
+        Box(
+            Modifier
+                .height(76.dp)
+                .then(if (running) Modifier.fillMaxWidth() else Modifier.widthIn(min = 72.dp))
+                .clip(shape)
+                .background(bg)
+                .border(1.dp, if (running) bg else MaterialTheme.colorScheme.outline, shape)
+                .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = { menu = true })
+                .padding(horizontal = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (running) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Stop, null, Modifier.size(28.dp), tint = fg)
+                    Spacer(Modifier.width(8.dp))
+                    Column {
+                        Text("Auto", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, color = fg)
+                        Text("$codes　全自動を止める", style = MaterialTheme.typography.labelMedium, color = fg)
+                    }
+                }
+            } else {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Filled.Hearing, null, tint = fg)
+                    Text("Auto", style = MaterialTheme.typography.labelMedium, color = fg)
+                    Text(codes, style = MaterialTheme.typography.labelSmall, color = fg)
+                }
+            }
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            Text(
+                "全自動で聞く言語",
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+            Langs.all.forEach { l ->
+                val fixed = l.code == me || l.code == them
+                val on = l.code in langs
+                DropdownMenuItem(
+                    text = { Text("${l.name}（${l.self}）") },
+                    enabled = !fixed,
+                    leadingIcon = { Checkbox(checked = on || fixed, onCheckedChange = null, enabled = !fixed) },
+                    // 選んでも閉じない（続けて選べる）
+                    onClick = { onToggleLang(l.code, !on) },
                 )
             }
         }
