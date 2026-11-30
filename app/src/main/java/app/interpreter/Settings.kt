@@ -68,6 +68,9 @@ class Settings(context: Context) {
     }
 
     // ── 聞き取り ──
+    /** 読み上げ中も聞く（エコー消し付きのマイク。拾った読み上げは捨てる） */
+    var listenWhileSpeaking by bool("listenWhileSpeaking", false)
+
     /** 話し終わったら自動で止める */
     var autoStop by bool("autoStop", true)
     /** ネットがあれば、話し終わったあと Whisper で聞き直す */

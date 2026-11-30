@@ -167,6 +167,12 @@ private fun CommonTab() {
     Heading("聞き取り")
     var autoStop by remember { mutableStateOf(st.autoStop) }
     Toggle("話し終わったら自動で止める", "少し黙ると止まって訳します。OFF なら 🎤 をもう一度押して止めます", autoStop) { autoStop = it; st.autoStop = it }
+    var whileSpeaking by remember { mutableStateOf(st.listenWhileSpeaking) }
+    Toggle(
+        "読み上げ中も聞く",
+        "電話と同じエコー消しで、スピーカーの声を消しながら聞きます。拾ってしまった読み上げは捨てます。消え方はスマホによって違います",
+        whileSpeaking,
+    ) { whileSpeaking = it; st.listenWhileSpeaking = it }
     var relisten by remember { mutableStateOf(st.relisten) }
     Toggle("ネットがあれば聞き直す", "話し終わったあと Whisper（Groq）で聞き直して、より正確にします", relisten) { relisten = it; st.relisten = it }
 }

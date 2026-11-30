@@ -5,6 +5,8 @@ import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -93,6 +95,8 @@ class Listener(
     /** 全自動：声のかたまり1つ（WAV と、声のあった長さ） */
     private val onUtterance: (File, Double, Float) -> Unit = { _, _, _ -> },
     private val paused: () -> Boolean = { false },
+    /** 読み上げ中も聞く：電話用のマイク（エコー消し付き）で開く */
+    private val echoCancel: Boolean = false,
     private val onError: (String) -> Unit = {},
 ) {
     /** pitch は声の高さ（Hz。分からなければ 0） */
@@ -126,19 +130,45 @@ class Listener(
 
     val text: String get() = (finals + partial).filter { it.isNotBlank() }.joinToString(Langs.joiner(lang?.code ?: ""))
 
+    private var aec: AcousticEchoCanceler? = null
+    private var ns: NoiseSuppressor? = null
+
     @SuppressLint("MissingPermission")
     private fun openMic(): AudioRecord? {
         val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        for (src in listOf(MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC)) {
+        val sources = if (echoCancel) {
+            // 電話用：スピーカーから出た音（読み上げ）を消す仕組みが効きやすい
+            listOf(MediaRecorder.AudioSource.VOICE_COMMUNICATION, MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC)
+        } else {
+            listOf(MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC)
+        }
+        for (src in sources) {
             val r = try {
                 AudioRecord(src, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf, SAMPLE_RATE * 2))
             } catch (e: Exception) {
                 null
             }
-            if (r != null && r.state == AudioRecord.STATE_INITIALIZED) return r
+            if (r != null && r.state == AudioRecord.STATE_INITIALIZED) {
+                if (echoCancel) {
+                    if (AcousticEchoCanceler.isAvailable()) {
+                        aec = runCatching { AcousticEchoCanceler.create(r.audioSessionId)?.apply { enabled = true } }.getOrNull()
+                    }
+                    if (NoiseSuppressor.isAvailable()) {
+                        ns = runCatching { NoiseSuppressor.create(r.audioSessionId)?.apply { enabled = true } }.getOrNull()
+                    }
+                }
+                return r
+            }
             r?.release()
         }
         return null
+    }
+
+    private fun releaseEffects() {
+        runCatching { aec?.release() }
+        runCatching { ns?.release() }
+        aec = null
+        ns = null
     }
 
     private fun rms(buf: ShortArray, n: Int): Double {
@@ -170,6 +200,7 @@ class Listener(
                 main.post { onError("録音できませんでした: ${e.message}") }
             } finally {
                 runCatching { rec.stop() }
+                releaseEffects()
                 rec.release()
             }
         }, "listener").apply { start() }

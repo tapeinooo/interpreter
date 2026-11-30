@@ -65,7 +65,8 @@ object Talk {
             stopListening(ctx)
             return
         }
-        Speaker.stop()
+        // 読み上げ中も聞く設定なら、読み上げは止めない
+        if (!st.listenWhileSpeaking) Speaker.stop()
         val (from, to) = langs(st, mine)
         live.value = ""
         notice.value = ""
@@ -77,6 +78,7 @@ object Talk {
             onLevel = { level.value = it },
             onSilence = { stopListening(ctx) },
             onError = { notice.value = it },
+            echoCancel = st.listenWhileSpeaking,
         )
         if (l.start()) {
             listener = l
@@ -167,6 +169,11 @@ object Talk {
                 if (notice.value.isEmpty()) notice.value = "聞き取れませんでした"
                 return@launch
             }
+            // 拾ってしまった自分の読み上げなら捨てる
+            if (st.listenWhileSpeaking && Speaker.isEcho(text)) {
+                Store.remove(id)
+                return@launch
+            }
             finalized += id
             Store.get(id)?.let { Store.put(it.copy(source = text)) }
             translate(ctx, id)
@@ -196,8 +203,10 @@ object Talk {
             ctx, null,
             onLevel = { level.value = it },
             onUtterance = { f, secs, hz -> utterance(ctx, f, secs, hz) },
-            paused = { Speaker.busy() },
+            // 読み上げ中も聞く設定でなければ、読み上げの間は聞かない
+            paused = { !st.listenWhileSpeaking && Speaker.busy() },
             onError = { notice.value = it },
+            echoCancel = st.listenWhileSpeaking,
         )
         if (l.start()) {
             listener = l
@@ -261,6 +270,8 @@ object Talk {
                     }
                     wav.delete()
                     if (ghost(text, secs)) return@withLock
+                    // 拾ってしまった自分の読み上げなら捨てる
+                    if (st.listenWhileSpeaking && Speaker.isEcho(text)) return@withLock
                     // 言語で話し手を決める（自分の言語なら自分、それ以外は相手）
                     val mine = code == st.myLang
                     val me = Langs.of(st.myLang)
