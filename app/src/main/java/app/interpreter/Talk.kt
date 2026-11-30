@@ -32,9 +32,6 @@ object Talk {
     val auto = MutableStateFlow(false)
     /** 全自動：いまのようす（ふたりで見るので英語） */
     val autoStatus = MutableStateFlow("")
-    /** 全自動のくわしい表示（原因を探すため） */
-    val autoDebug = MutableStateFlow("")
-    private var debugJob: kotlinx.coroutines.Job? = null
     /** 全自動で、文字にしている途中のかたまりの数 */
     val autoWorking = MutableStateFlow(0)
     /** その場の文字（まだ確定していない分） */
@@ -223,13 +220,6 @@ object Talk {
             listener = l
             auto.value = true
             autoStatus.value = ""
-            debugJob?.cancel()
-            debugJob = scope.launch {
-                while (auto.value) {
-                    autoDebug.value = l.debug() + " · work:${autoWorking.value}"
-                    kotlinx.coroutines.delay(500)
-                }
-            }
         }
     }
 

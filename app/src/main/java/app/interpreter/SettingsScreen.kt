@@ -4,6 +4,13 @@ import android.content.Intent
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
@@ -127,6 +134,27 @@ private fun CommonTab() {
     val them = Langs.of(st.partnerLang)
 
     Heading("画面")
+    Text("テーマの色", style = MaterialTheme.typography.labelLarge)
+    var tc by remember { mutableStateOf(st.themeColor) }
+    val dark = isSystemInDarkTheme()
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        ThemeColor.entries.forEach { c ->
+            val col = Color(if (dark) c.dark else c.light)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.clickable { tc = c; st.themeColor = c },
+            ) {
+                Box(
+                    Modifier.size(36.dp).clip(CircleShape).background(col)
+                        .border(if (tc == c) 3.dp else 0.dp, MaterialTheme.colorScheme.onSurface, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (tc == c) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                }
+                Text(c.label, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
     var face by remember { mutableStateOf(st.faceToFace) }
     Toggle("向かい合わせ", "上半分を逆さにして相手に向けます。机に置いて向かい合うとき。会話の画面の下の ⟲ でも切り替えられます", face) { face = it; st.faceToFace = it }
     var hold by remember { mutableStateOf(st.holdToTalk) }

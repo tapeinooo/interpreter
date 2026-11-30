@@ -141,13 +141,31 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** テーマの色（設定で選ぶ）。明るい画面用と暗い画面用 */
+enum class ThemeColor(val label: String, val light: Long, val dark: Long) {
+    TEAL("青緑", 0xFF2E6E8E, 0xFF8CCDEB),
+    BLUE("青", 0xFF3355AA, 0xFFAFC6FF),
+    GREEN("緑", 0xFF2E7D4F, 0xFF8FD8A8),
+    PURPLE("紫", 0xFF6A4C9C, 0xFFD0BCFF),
+    PINK("桃", 0xFFA03E6A, 0xFFFFB0CF),
+    BROWN("茶", 0xFF7A5A3A, 0xFFE2C29E),
+    GRAY("灰", 0xFF505A64, 0xFFC0C8D0);
+
+    companion object {
+        fun of(name: String) = entries.firstOrNull { it.name == name } ?: TEAL
+        /** いまの色（変えたらすぐ画面に出る） */
+        val current = kotlinx.coroutines.flow.MutableStateFlow(TEAL)
+    }
+}
+
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
+    val tc by ThemeColor.current.collectAsState()
     val scheme = if (dark) {
-        darkColorScheme(primary = Color(0xFF8CCDEB), secondary = Color(0xFFB5C9D4))
+        darkColorScheme(primary = Color(tc.dark), secondary = Color(0xFFB5C9D4))
     } else {
-        lightColorScheme(primary = Color(0xFF2E6E8E), secondary = Color(0xFF4F6370))
+        lightColorScheme(primary = Color(tc.light), secondary = Color(0xFF4F6370))
     }
     MaterialTheme(colorScheme = scheme, content = content)
 }
@@ -192,7 +210,6 @@ fun MainScreen(onSettings: () -> Unit) {
     val auto by Talk.auto.collectAsState()
     val autoWorking by Talk.autoWorking.collectAsState()
     val autoStatus by Talk.autoStatus.collectAsState()
-    val autoDebug by Talk.autoDebug.collectAsState()
     val live by Talk.live.collectAsState()
     val level by Talk.level.collectAsState()
     val notice by Talk.notice.collectAsState()
@@ -361,10 +378,6 @@ fun MainScreen(onSettings: () -> Unit) {
                     modifier = Modifier.weight(1f).padding(vertical = 6.dp),
                 )
                 if (!auto) IconButton(onClick = { Talk.cancelListening() }) { Icon(Icons.Filled.Close, "Cancel") }
-            }
-            // 原因を探すための、くわしいようす（小さく）
-            if (auto && autoDebug.isNotEmpty()) {
-                Text(autoDebug, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
             }
         }
 

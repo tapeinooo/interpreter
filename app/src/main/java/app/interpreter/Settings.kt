@@ -40,6 +40,12 @@ class Settings(context: Context) {
     var partnerLang by str("partnerLang", "en")
 
     // ── 画面 ──
+    var themeColor: ThemeColor
+        get() = ThemeColor.of(p.getString("themeColor", "") ?: "")
+        set(v) {
+            p.edit().putString("themeColor", v.name).apply()
+            ThemeColor.current.value = v
+        }
     /** 向かい合わせ（上半分を逆さにして相手に向ける） */
     var faceToFace by bool("faceToFace", false)
     /** 🎤 は押している間だけ聞く（離すと訳す） */

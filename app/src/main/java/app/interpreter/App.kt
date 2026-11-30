@@ -7,5 +7,6 @@ class App : Application() {
         super.onCreate()
         Store.init(this)
         Speaker.init(this)
+        ThemeColor.current.value = Settings(this).themeColor
     }
 }
