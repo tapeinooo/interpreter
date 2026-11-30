@@ -128,6 +128,19 @@ class Listener(
     private var partial = ""
     private val pitch = PitchMeter()
 
+    /** まわりの音の大きさ（ゆっくり追う）。静かな所では、設定より小さな声も声とみなす */
+    private var noise = 0.0
+
+    /** level が声か。設定の大きさを超えるか、まわりの音の 3 倍を超えれば声 */
+    private fun isVoice(level: Double): Boolean {
+        noise = when {
+            noise == 0.0 -> level
+            level < noise -> noise * 0.8 + level * 0.2
+            else -> noise * 0.995 + level * 0.005
+        }
+        return level > minOf(voiceRms, maxOf(noise * 3.0, 150.0))
+    }
+
     val text: String get() = (finals + partial).filter { it.isNotBlank() }.joinToString(Langs.joiner(lang?.code ?: ""))
 
     fun start(): Boolean {
@@ -173,7 +186,7 @@ class Listener(
             local?.feed(buf, n)
             val level = Mic.rms(buf, n)
             val now = System.currentTimeMillis()
-            if (level > voiceRms) {
+            if (isVoice(level)) {
                 lastVoice = now
                 pitch.add(buf, n)
             }
@@ -227,7 +240,7 @@ class Listener(
             val level = Mic.rms(buf, n)
             val now = System.currentTimeMillis()
             main.post { onLevel(Mic.meter(level)) }
-            val voice = level > voiceRms
+            val voice = isVoice(level)
             val w = cur
             if (w == null) {
                 pre.addLast(buf.copyOf(n))

@@ -183,6 +183,7 @@ fun MainScreen(onSettings: () -> Unit) {
     val listening by Talk.listening.collectAsState()
     val auto by Talk.auto.collectAsState()
     val autoWorking by Talk.autoWorking.collectAsState()
+    val autoStatus by Talk.autoStatus.collectAsState()
     val live by Talk.live.collectAsState()
     val level by Talk.level.collectAsState()
     val notice by Talk.notice.collectAsState()
@@ -318,7 +319,13 @@ fun MainScreen(onSettings: () -> Unit) {
                     Spacer(Modifier.width(6.dp))
                 }
                 Text(
-                    if (auto) "Listening to both of you…" else live.ifEmpty { "Listening…" },
+                    if (auto) {
+                        when {
+                            speaking != null && !st.listenWhileSpeaking -> "Paused while speaking…"
+                            autoStatus.isNotEmpty() -> autoStatus
+                            else -> "Listening to both of you…"
+                        }
+                    } else live.ifEmpty { "Listening…" },
                     style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.weight(1f).padding(vertical = 6.dp),
                 )

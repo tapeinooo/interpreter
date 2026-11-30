@@ -30,6 +30,8 @@ object Talk {
     val listening = MutableStateFlow<Boolean?>(null)
     /** 全自動で聞いている */
     val auto = MutableStateFlow(false)
+    /** 全自動：いまのようす（ふたりで見るので英語） */
+    val autoStatus = MutableStateFlow("")
     /** 全自動で、文字にしている途中のかたまりの数 */
     val autoWorking = MutableStateFlow(0)
     /** その場の文字（まだ確定していない分） */
@@ -215,6 +217,7 @@ object Talk {
         if (l.start()) {
             listener = l
             auto.value = true
+            autoStatus.value = ""
         }
     }
 
@@ -243,6 +246,7 @@ object Talk {
 
     private fun utterance(ctx: Context, wav: java.io.File, secs: Double, hz: Float) {
         autoWorking.value += 1
+        autoStatus.value = "Heard a voice…"
         scope.launch {
             try {
                 autoLock.withLock {
@@ -273,7 +277,11 @@ object Talk {
                         }
                     }
                     wav.delete()
-                    if (ghost(text, secs)) return@withLock
+                    if (ghost(text, secs)) {
+                        autoStatus.value = if (text.isBlank()) "(no words heard)" else "(skipped: $text)"
+                        return@withLock
+                    }
+                    autoStatus.value = ""
                     // 拾ってしまった自分の読み上げなら捨てる
                     if (st.listenWhileSpeaking && Speaker.isEcho(text)) return@withLock
                     // 言語で話し手を決める（自分の言語なら自分、それ以外は相手）

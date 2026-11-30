@@ -48,7 +48,15 @@ object Speaker {
     }
 
     /** 読み上げ中か、読み終えたすぐあと（全自動で自分の声を拾わないため） */
-    fun busy(): Boolean = speaking.value != null || System.currentTimeMillis() - lastEnd < 500
+    fun busy(): Boolean {
+        val now = System.currentTimeMillis()
+        // 終わりの知らせが来ないまま長くたったら、読み終えたことにする（全自動が止まったままにならないため）
+        if (speaking.value != null && now - startedAt > maxMs) speaking.value = null
+        return speaking.value != null || now - lastEnd < 500
+    }
+
+    @Volatile private var startedAt = 0L
+    @Volatile private var maxMs = 0L
 
     fun init(ctx: Context) {
         if (tts != null) return
@@ -106,11 +114,17 @@ object Speaker {
                 t.setPitch(p)
                 t.setSpeechRate(st.speechRate)
                 speaking.value = id
+                startedAt = System.currentTimeMillis()
+                // 長くてもこのくらいで読み終わるはず（1 文字 0.3 秒＋5 秒）
+                maxMs = text.length * 300L + 5_000
                 synchronized(recent) {
                     recent.addLast(System.currentTimeMillis() to text)
                     while (recent.size > 5) recent.removeFirst()
                 }
-                t.speak(text, TextToSpeech.QUEUE_FLUSH, null, "u$id")
+                if (t.speak(text, TextToSpeech.QUEUE_FLUSH, null, "u$id") != TextToSpeech.SUCCESS) {
+                    // 読めなかった（声のデータがないなど）
+                    speaking.value = null
+                }
             }
         }
         if (ready) go() else pending = go
