@@ -3,6 +3,8 @@ package app.interpreter
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +23,7 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -103,6 +106,7 @@ private fun Heading(text: String) {
 
 // ── よく使う ──
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CommonTab() {
     val ctx = LocalContext.current
@@ -118,14 +122,45 @@ private fun CommonTab() {
     var rate by remember { mutableStateOf(st.speechRate) }
     Text("速さ ${"%.1f".format(rate)} 倍")
     Slider(value = rate, onValueChange = { rate = it }, onValueChangeFinished = { st.speechRate = rate }, valueRange = 0.5f..1.5f, steps = 9)
-    VoicePicker(st, me)
-    VoicePicker(st, them)
+    var match by remember { mutableStateOf(st.matchVoice) }
+    Toggle(
+        "話した人の声に合わせる",
+        "声の高さで男性か女性かを見分けて、読み上げの声を選びます（目安です）。下で男女の声を選んでいなければ、声の高さを上げ下げして近づけます",
+        match,
+    ) { match = it; st.matchVoice = it }
+    listOf(me, them).forEach { l ->
+        Text(l.name, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))
+        VoicePicker(st, l, "", "ふだんの声")
+        if (match) {
+            VoicePicker(st, l, "m", "男性の声")
+            VoicePicker(st, l, "f", "女性の声")
+        }
+    }
 
     HorizontalDivider()
     Heading("返事の案（💡）")
     ReplyStyle.entries.forEach { s ->
         var on by remember { mutableStateOf(st.styleOn(s)) }
         Toggle(s.label, value = on) { on = it; st.setStyle(s, it) }
+    }
+
+    HorizontalDivider()
+    Heading("全自動（Auto）で聞く言語")
+    Text("話されそうな言語を選んでおくと、聞き分けが正確になります。${me.name}と${them.name}はいつも入ります。", style = MaterialTheme.typography.bodySmall)
+    var autoSet by remember { mutableStateOf(st.autoLangs.toSet()) }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Langs.all.forEach { l ->
+            val fixed = l.code == me.code || l.code == them.code
+            FilterChip(
+                selected = l.code in autoSet,
+                enabled = !fixed,
+                onClick = {
+                    st.setAutoLang(l.code, l.code !in autoSet)
+                    autoSet = st.autoLangs.toSet()
+                },
+                label = { Text(l.name) },
+            )
+        }
     }
 
     HorizontalDivider()
@@ -137,26 +172,30 @@ private fun CommonTab() {
 }
 
 @Composable
-private fun VoicePicker(st: Settings, lang: Lang) {
+private fun VoicePicker(st: Settings, lang: Lang, gender: String, label: String) {
+    val key = st.voiceKey(lang.code, gender)
     val voices = remember(lang.code) { Speaker.voices(lang) }
-    var current by remember { mutableStateOf(st.voice(lang.code)) }
+    var current by remember(key) { mutableStateOf(st.voice(key)) }
     var open by remember { mutableStateOf(false) }
+    val sample = if (lang.code == "ja") "こんにちは。よろしくお願いします。" else "Hello, nice to meet you."
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("${lang.name}の声", modifier = Modifier.weight(1f))
+        Text(label, modifier = Modifier.weight(1f))
         Column {
             TextButton(onClick = { open = true }, enabled = voices.isNotEmpty()) {
                 Text(if (voices.isEmpty()) "声がありません" else current.ifEmpty { "おまかせ" }, maxLines = 1)
             }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                DropdownMenuItem(text = { Text("おまかせ") }, onClick = { open = false; current = ""; st.setVoice(lang.code, "") })
+                DropdownMenuItem(text = { Text("おまかせ") }, onClick = { open = false; current = ""; st.setVoice(key, "") })
                 voices.forEach { v ->
                     DropdownMenuItem(
                         text = { Text(v.name + if (v.isNetworkConnectionRequired) "（ネット）" else "") },
                         onClick = {
                             open = false
                             current = v.name
-                            st.setVoice(lang.code, v.name)
-                            Speaker.speak(st, if (lang.code == "ja") "こんにちは。よろしくお願いします。" else "Hello, nice to meet you.", lang, -1)
+                            st.setVoice(key, v.name)
+                            // 選んだ声で試しに読む（男女の声は、その高さの人が話したことにして読む）
+                            val hz = when (gender) { "m" -> 120f; "f" -> 210f; else -> 0f }
+                            Speaker.speak(st, sample, lang, -1, hz)
                         },
                     )
                 }

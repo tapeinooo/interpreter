@@ -91,11 +91,12 @@ class Listener(
     /** 話し終わった（自動で止めてほしい） */
     private val onSilence: () -> Unit = {},
     /** 全自動：声のかたまり1つ（WAV と、声のあった長さ） */
-    private val onUtterance: (File, Double) -> Unit = { _, _ -> },
+    private val onUtterance: (File, Double, Float) -> Unit = { _, _, _ -> },
     private val paused: () -> Boolean = { false },
     private val onError: (String) -> Unit = {},
 ) {
-    data class Result(val text: String, val wav: File?, val seconds: Double)
+    /** pitch は声の高さ（Hz。分からなければ 0） */
+    data class Result(val text: String, val wav: File?, val seconds: Double, val pitch: Float)
 
     private companion object {
         /** これより大きい音を声とみなす */
@@ -121,6 +122,7 @@ class Listener(
     @Volatile private var local: LocalRecognizer? = null
     private val finals = mutableListOf<String>()
     private var partial = ""
+    private val pitch = PitchMeter()
 
     val text: String get() = (finals + partial).filter { it.isNotBlank() }.joinToString(Langs.joiner(lang?.code ?: ""))
 
@@ -189,7 +191,10 @@ class Listener(
             local?.feed(buf, n)
             val level = rms(buf, n)
             val now = System.currentTimeMillis()
-            if (level > VOICE_RMS) lastVoice = now
+            if (level > VOICE_RMS) {
+                lastVoice = now
+                pitch.add(buf, n)
+            }
             main.post { onLevel((level / 4000.0).coerceIn(0.0, 1.0).toFloat()) }
             val ended = when {
                 now - t0 > MAX_MS -> true
@@ -218,9 +223,11 @@ class Listener(
             val w = cur ?: return
             cur = null
             runCatching { w.close() }
+            val hz = pitch.hz()
+            pitch.reset()
             if (keep && voicedMs >= AUTO_MIN_VOICE_MS) {
                 val secs = voicedMs / 1000.0
-                main.post { onUtterance(w.file, secs) }
+                main.post { onUtterance(w.file, secs, hz) }
             } else {
                 w.file.delete()
             }
@@ -251,12 +258,14 @@ class Listener(
                     started = now
                     lastVoice = now
                     voicedMs = 100
+                    pitch.add(buf, n)
                 }
             } else {
                 w.write(buf, n)
                 if (voice) {
                     lastVoice = now
                     voicedMs += 100
+                    pitch.add(buf, n)
                 }
                 if (now - lastVoice > AUTO_GAP_MS || now - started > AUTO_MAX_MS) close(true)
             }
@@ -274,7 +283,7 @@ class Listener(
             runCatching { w?.close() }
             main.post {
                 val finish = {
-                    done(Result(text, w?.file, w?.seconds ?: 0.0))
+                    done(Result(text, w?.file, w?.seconds ?: 0.0, pitch.hz()))
                 }
                 val l = local
                 if (l != null) l.finish { finish() } else finish()

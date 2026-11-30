@@ -21,16 +21,19 @@ data class Turn(
     val error: String = "",
     /** 訳している途中 */
     val busy: Boolean = false,
+    /** 話した人の声の高さ（Hz。分からなければ 0）。読み上げの声を合わせるのに使う */
+    val pitch: Float = 0f,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("mine", mine).put("source", source).put("srcLang", srcLang)
-        .put("translation", translation).put("dstLang", dstLang).put("time", time).put("error", error)
+        .put("translation", translation).put("dstLang", dstLang).put("time", time).put("error", error).put("pitch", pitch.toDouble())
 
     companion object {
         fun of(o: JSONObject) = Turn(
             id = o.getLong("id"), mine = o.getBoolean("mine"), source = o.optString("source"),
             srcLang = o.optString("srcLang"), translation = o.optString("translation"),
             dstLang = o.optString("dstLang"), time = o.optLong("time"), error = o.optString("error"),
+            pitch = o.optDouble("pitch", 0.0).toFloat(),
         )
     }
 }

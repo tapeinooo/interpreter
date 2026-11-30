@@ -48,14 +48,33 @@ object Speaker {
         }
     }
 
-    /** text を lang の声で読む。id は画面で「読んでいる」を出すため */
-    fun speak(st: Settings, text: String, lang: Lang, id: Long) {
+    /**
+     * text を lang の声で読む。id は画面で「読んでいる」を出すため。
+     * pitch は話した人の声の高さ（Hz）。設定で「声に合わせる」なら、男女で声を選ぶ。
+     * 男女の声を設定で選んでいなければ、ふだんの声の高さを上げ下げして近づける。
+     */
+    fun speak(st: Settings, text: String, lang: Lang, id: Long, pitch: Float = 0f) {
         val go = {
             val t = tts
             if (t != null) {
-                val wanted = st.voice(lang.code)
-                val v = if (wanted.isNotEmpty()) voices(lang).firstOrNull { it.name == wanted } else null
+                val gender = when {
+                    !st.matchVoice || pitch <= 0f -> ""
+                    pitch < PitchMeter.MALE_BELOW -> "m"
+                    else -> "f"
+                }
+                val all = voices(lang)
+                val forGender = if (gender.isNotEmpty()) st.voice(st.voiceKey(lang.code, gender)) else ""
+                val name = forGender.ifEmpty { st.voice(lang.code) }
+                val v = if (name.isNotEmpty()) all.firstOrNull { it.name == name } else null
                 if (v != null) t.setVoice(v) else t.setLanguage(lang.locale)
+                // 男女の声を選んでいないときは、声の高さで近づける
+                val p = when {
+                    forGender.isNotEmpty() && v != null -> 1.0f
+                    gender == "m" -> 0.8f
+                    gender == "f" -> 1.15f
+                    else -> 1.0f
+                }
+                t.setPitch(p)
                 t.setSpeechRate(st.speechRate)
                 speaking.value = id
                 t.speak(text, TextToSpeech.QUEUE_FLUSH, null, "u$id")

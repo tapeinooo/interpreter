@@ -150,7 +150,7 @@ object Talk {
             return
         }
         val id = liveId ?: Store.newId().also { Store.put(Turn(it, mine, r.text, from.code, dstLang = to.code, busy = true)) }
-        Store.get(id)?.let { Store.put(it.copy(source = r.text, busy = true)) }
+        Store.get(id)?.let { Store.put(it.copy(source = r.text, busy = true, pitch = r.pitch)) }
         scope.launch {
             var text = r.text
             if (wantRelisten) {
@@ -191,10 +191,11 @@ object Talk {
             return
         }
         notice.value = ""
+        lastPartner = st.partnerLang
         val l = Listener(
             ctx, null,
             onLevel = { level.value = it },
-            onUtterance = { f, secs -> utterance(ctx, f, secs) },
+            onUtterance = { f, secs, hz -> utterance(ctx, f, secs, hz) },
             paused = { Speaker.busy() },
             onError = { notice.value = it },
         )
@@ -224,26 +225,49 @@ object Talk {
             (secs < 1.5 && ghosts.any { t == it || t.removeSuffix(".") == it.removeSuffix(".") || (it.length > 4 && t.contains(it)) })
     }
 
-    private fun utterance(ctx: Context, wav: java.io.File, secs: Double) {
+    /** 全自動：いちばん最近に相手が話した言語（自分の言葉はこの言語に訳す） */
+    private var lastPartner = "en"
+
+    private fun utterance(ctx: Context, wav: java.io.File, secs: Double, hz: Float) {
         autoWorking.value += 1
         scope.launch {
             try {
                 autoLock.withLock {
                     val st = Settings(ctx)
-                    val (text, code) = try {
+                    val allowed = st.autoLangs
+                    var (text, code) = try {
                         withContext(Dispatchers.IO) { Ai.transcribe(ctx, st, wav, null) }
                     } catch (e: Exception) {
+                        wav.delete()
                         notice.value = "聞き取れませんでした: ${e.message?.lines()?.firstOrNull()}"
                         return@withLock
-                    } finally {
-                        wav.delete()
                     }
+                    // 選んだ言語のどれでもなければ、いちばんありそうな言語に決めて聞き直す
+                    if (code !in allowed && text.isNotBlank()) {
+                        val bySight = Langs.find("", text)
+                        val guess = when {
+                            bySight in allowed -> bySight
+                            allowed.size == 2 -> allowed.first { it != st.myLang }
+                            lastPartner in allowed -> lastPartner
+                            else -> allowed.first { it != st.myLang }
+                        }
+                        try {
+                            val again = withContext(Dispatchers.IO) { Ai.transcribe(ctx, st, wav, Langs.of(guess)) }
+                            text = again.first
+                            code = guess
+                        } catch (_: Exception) {
+                            code = guess
+                        }
+                    }
+                    wav.delete()
                     if (ghost(text, secs)) return@withLock
                     // 言語で話し手を決める（自分の言語なら自分、それ以外は相手）
                     val mine = code == st.myLang
-                    val (from, to) = langs(st, mine)
-                    val src = if (!mine && code.isNotEmpty()) Langs.of(code) else from
-                    val t = Turn(Store.newId(), mine, text, src.code, dstLang = to.code, busy = true)
+                    val me = Langs.of(st.myLang)
+                    if (!mine) lastPartner = code
+                    val from = if (mine) me else Langs.of(code)
+                    val to = if (mine) Langs.of(if (lastPartner in allowed) lastPartner else st.partnerLang) else me
+                    val t = Turn(Store.newId(), mine, text, from.code, dstLang = to.code, busy = true, pitch = hz)
                     Store.put(t)
                     translate(ctx, t.id)
                 }
@@ -303,7 +327,7 @@ object Talk {
             Speaker.stop()
             return
         }
-        Speaker.speak(Settings(ctx), t.translation, Langs.of(t.dstLang), t.id)
+        Speaker.speak(Settings(ctx), t.translation, Langs.of(t.dstLang), t.id, t.pitch)
     }
 
     // ── 回答案 ──

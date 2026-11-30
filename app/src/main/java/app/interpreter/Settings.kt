@@ -49,6 +49,24 @@ class Settings(context: Context) {
     fun voice(lang: String): String = p.getString("voice_$lang", "") ?: ""
     fun setVoice(lang: String, name: String) = p.edit().putString("voice_$lang", name).apply()
 
+    /** 話した人の声（男女）に合わせて読み上げの声を選ぶ */
+    var matchVoice by bool("matchVoice", true)
+
+    /** 声の名前を入れておく所。gender は ""（ふだん）・"m"（男性）・"f"（女性） */
+    fun voiceKey(lang: String, gender: String) = if (gender.isEmpty()) lang else "${lang}_$gender"
+
+    // ── 全自動 ──
+    /** 全自動で聞く言語（自分と相手の言語はいつも入る） */
+    var autoLangsRaw by str("autoLangs", "ja,en")
+    val autoLangs: List<String>
+        get() = (listOf(myLang, partnerLang) + autoLangsRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() })
+            .distinct().filter { c -> Langs.all.any { it.code == c } }
+    fun setAutoLang(code: String, on: Boolean) {
+        val cur = autoLangsRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toMutableSet()
+        if (on) cur += code else cur -= code
+        autoLangsRaw = cur.joinToString(",")
+    }
+
     // ── 聞き取り ──
     /** 話し終わったら自動で止める */
     var autoStop by bool("autoStop", true)

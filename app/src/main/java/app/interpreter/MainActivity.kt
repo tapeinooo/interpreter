@@ -369,7 +369,7 @@ fun MainScreen(onSettings: () -> Unit) {
                     Spacer(Modifier.width(8.dp))
                     Column {
                         Text("Auto", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                        Text("全自動を止める", style = MaterialTheme.typography.labelMedium)
+                        Text(st.autoLangs.joinToString(" ") { it.uppercase() } + "　全自動を止める", style = MaterialTheme.typography.labelMedium)
                     }
                 }
             } else {
@@ -388,6 +388,7 @@ fun MainScreen(onSettings: () -> Unit) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Filled.Hearing, null)
                         Text("Auto", style = MaterialTheme.typography.labelMedium)
+                        Text(st.autoLangs.joinToString(" ") { it.uppercase() }, style = MaterialTheme.typography.labelSmall)
                     }
                 }
                 MicButton(
