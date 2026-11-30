@@ -81,6 +81,9 @@ object Mic {
         return sqrt(sum / n)
     }
 
-    /** 声の大きさを画面の棒の長さ（0〜1）にする。小さい声も見えるよう、平方根でならす */
-    fun meter(rms: Double): Float = sqrt((rms / 6000.0).coerceIn(0.0, 1.0)).toFloat()
+    /** 声の大きさを画面の棒の長さ（0〜1）にする。小さい声も見えるよう、対数でならす（10→0、8000→1） */
+    fun meter(rms: Double): Float {
+        if (rms <= 10.0) return 0f
+        return ((kotlin.math.log10(rms) - 1.0) / (kotlin.math.log10(8000.0) - 1.0)).coerceIn(0.0, 1.0).toFloat()
+    }
 }

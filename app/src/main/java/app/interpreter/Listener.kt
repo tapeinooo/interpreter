@@ -113,6 +113,8 @@ class Listener(
         const val AUTO_MIN_VOICE_MS = 400L
         /** 全自動：1つのかたまりの長さの上限 */
         const val AUTO_MAX_MS = 25_000L
+        /** これより小さい音は、まわりが静かでも声とみなさない（小さな声のマイクの機種に合わせて低め） */
+        const val MIN_VOICE_RMS = 40.0
         /** 何も話さないまま、これだけたったら終わり */
         const val NO_VOICE_MS = 10_000L
         /** 1回の長さの上限 */
@@ -131,14 +133,14 @@ class Listener(
     /** まわりの音の大きさ（ゆっくり追う）。静かな所では、設定より小さな声も声とみなす */
     private var noise = 0.0
 
-    /** level が声か。設定の大きさを超えるか、まわりの音の 3 倍を超えれば声 */
+    /** level が声か。設定の大きさを超えるか、まわりの音の 2.5 倍を超えれば声 */
     private fun isVoice(level: Double): Boolean {
         noise = when {
             noise == 0.0 -> level
             level < noise -> noise * 0.8 + level * 0.2
             else -> noise * 0.995 + level * 0.005
         }
-        return level > minOf(voiceRms, maxOf(noise * 3.0, 150.0))
+        return level > minOf(voiceRms, maxOf(noise * 2.5, MIN_VOICE_RMS))
     }
 
     val text: String get() = (finals + partial).filter { it.isNotBlank() }.joinToString(Langs.joiner(lang?.code ?: ""))

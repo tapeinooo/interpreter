@@ -233,6 +233,7 @@ private fun MicSettings(st: Settings) {
     var testing by remember { mutableStateOf(false) }
     var level by remember { mutableStateOf(0f) }
     var heard by remember { mutableStateOf(false) }
+    var rmsNow by remember { mutableStateOf(0) }
     var msg by remember { mutableStateOf("") }
 
     Text("マイクの取り方", style = MaterialTheme.typography.labelLarge)
@@ -278,7 +279,7 @@ private fun MicSettings(st: Settings) {
                 Box(Modifier.align(Alignment.CenterEnd).width(2.dp).fillMaxHeight().background(MaterialTheme.colorScheme.error))
             }
         }
-        Text("赤い線より右まで伸びると、声として拾います。", style = MaterialTheme.typography.bodySmall)
+        Text("赤い線より右まで伸びると、声として拾います（🎤 のとき）。全自動では、まわりの音より十分大きければ、線より左でも拾います。いまの大きさ：$rmsNow", style = MaterialTheme.typography.bodySmall)
     }
     if (msg.isNotEmpty()) Text(msg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
 
@@ -305,6 +306,7 @@ private fun MicSettings(st: Settings) {
                     if (n <= 0) continue
                     val r = Mic.rms(buf, n)
                     level = Mic.meter(r)
+                    rmsNow = r.toInt()
                     if (r > threshold) lastVoice = System.currentTimeMillis()
                     heard = System.currentTimeMillis() - lastVoice < 600
                 }
