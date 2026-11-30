@@ -55,6 +55,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -68,6 +69,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -78,6 +80,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -123,7 +127,25 @@ fun AppTheme(content: @Composable () -> Unit) {
     } else {
         lightColorScheme(primary = Color(0xFF2E6E8E), secondary = Color(0xFF4F6370))
     }
-    MaterialTheme(colorScheme = scheme, content = content)
+    // 文字を全体に大きく（端末の文字の大きさの設定に 1.2 倍をかける）
+    val d = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(d.density, d.fontScale * 1.2f)) {
+        MaterialTheme(colorScheme = scheme, content = content)
+    }
+}
+
+/** 自分と相手の色（🎤 と吹き出しでそろえる）。自分＝青、相手＝橙 */
+data class SideColors(val button: Color, val onButton: Color, val bubble: Color, val onBubble: Color)
+
+@Composable
+fun sideColors(mine: Boolean): SideColors {
+    val dark = isSystemInDarkTheme()
+    return when {
+        mine && !dark -> SideColors(Color(0xFF2E6E8E), Color.White, Color(0xFFD6EAF4), Color(0xFF10232D))
+        mine -> SideColors(Color(0xFF8CCDEB), Color(0xFF00344A), Color(0xFF1E4658), Color(0xFFE3F2F9))
+        !dark -> SideColors(Color(0xFFA85A1E), Color.White, Color(0xFFF8E3D2), Color(0xFF2E1706))
+        else -> SideColors(Color(0xFFF2B98A), Color(0xFF4A2400), Color(0xFF5A3618), Color(0xFFFBEBDD))
+    }
 }
 
 private fun copy(ctx: Context, text: String) {
@@ -268,8 +290,12 @@ fun MainScreen(onSettings: () -> Unit) {
         // ── 文字で入れる ──
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (editingId == null) {
+                val chip = sideColors(typedMine)
                 FilterChip(
                     selected = true,
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = chip.button, selectedLabelColor = chip.onButton, selectedLeadingIconColor = chip.onButton,
+                    ),
                     onClick = { typedMine = !typedMine },
                     label = { Text(if (typedMine) "自分" else "相手") },
                     leadingIcon = { Icon(Icons.Filled.SwapHoriz, null, Modifier.size(16.dp)) },
@@ -305,14 +331,15 @@ fun MainScreen(onSettings: () -> Unit) {
 
         // ── マイク：自分（自分の言語）と相手（英語） ──
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            // 相手は左、自分は右（吹き出しと同じ側）
             MicButton(
-                label = "話す", sub = me.self, active = listening == true, other = listening == false,
-                modifier = Modifier.weight(1f),
-            ) { mic(true) }
-            MicButton(
-                label = "Speak", sub = them.self, active = listening == false, other = listening == true,
+                mine = false, label = "Speak", sub = them.self, active = listening == false, other = listening == true,
                 modifier = Modifier.weight(1f),
             ) { mic(false) }
+            MicButton(
+                mine = true, label = "話す", sub = me.self, active = listening == true, other = listening == false,
+                modifier = Modifier.weight(1f),
+            ) { mic(true) }
         }
 
         // ── いちばん下：言語・片づけ・設定 ──
@@ -363,18 +390,16 @@ private fun LangPicker(me: Lang, them: Lang, onPick: (String) -> Unit) {
 }
 
 @Composable
-private fun MicButton(label: String, sub: String, active: Boolean, other: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val colors = if (active) {
-        ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-    } else {
-        ButtonDefaults.buttonColors()
-    }
-    Button(onClick = onClick, enabled = !other, colors = colors, modifier = modifier.height(64.dp), shape = RoundedCornerShape(16.dp)) {
-        Icon(if (active) Icons.Filled.Stop else Icons.Filled.Mic, null)
-        Spacer(Modifier.width(6.dp))
+private fun MicButton(mine: Boolean, label: String, sub: String, active: Boolean, other: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val c = sideColors(mine)
+    // 聞いている間も色は同じ（演出は控えめ）。印だけ ■ に変わる
+    val colors = ButtonDefaults.buttonColors(containerColor = c.button, contentColor = c.onButton)
+    Button(onClick = onClick, enabled = !other, colors = colors, modifier = modifier.height(76.dp), shape = RoundedCornerShape(16.dp)) {
+        Icon(if (active) Icons.Filled.Stop else Icons.Filled.Mic, null, Modifier.size(28.dp))
+        Spacer(Modifier.width(8.dp))
         Column {
-            Text(label, fontWeight = FontWeight.Bold)
-            Text(sub, style = MaterialTheme.typography.labelSmall)
+            Text(label, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+            Text(sub, style = MaterialTheme.typography.labelMedium)
         }
     }
 }
@@ -396,17 +421,17 @@ private fun TurnItem(
     onUseReply: (Reply) -> Unit,
     onEditReply: (Reply) -> Unit,
 ) {
-    val bg = if (t.mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
+    val side = sideColors(t.mine)
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (t.mine) Alignment.End else Alignment.Start) {
         Card(
-            colors = CardDefaults.cardColors(containerColor = bg),
-            modifier = Modifier.widthIn(max = 340.dp).clickable { onToggle() },
+            colors = CardDefaults.cardColors(containerColor = side.bubble, contentColor = side.onBubble),
+            modifier = Modifier.widthIn(max = 360.dp).clickable { onToggle() },
         ) {
             Column(Modifier.padding(10.dp)) {
                 Text(
                     t.source.ifBlank { "…" },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = side.onBubble.copy(alpha = 0.7f),
                 )
                 when {
                     t.busy -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
@@ -418,7 +443,7 @@ private fun TurnItem(
                         Text(t.error.lines().first(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f, fill = false))
                         IconButton(onClick = onRetry) { Icon(Icons.Filled.Refresh, "Retry") }
                     }
-                    else -> Text(t.translation, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 2.dp))
+                    else -> Text(t.translation, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 2.dp))
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (open) {
@@ -428,14 +453,14 @@ private fun TurnItem(
                     }
                     if (!t.mine && t.translation.isNotBlank()) {
                         IconButton(onClick = if (suggest == null) onSuggest else onCloseSuggest) {
-                            Icon(Icons.Filled.Lightbulb, "返事の案", tint = if (suggest != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(Icons.Filled.Lightbulb, "返事の案", tint = if (suggest != null) side.button else side.onBubble.copy(alpha = 0.7f))
                         }
                     }
                     if (t.translation.isNotBlank()) {
                         IconButton(onClick = onSpeak) {
                             Icon(
                                 if (speaking) Icons.Filled.Stop else Icons.AutoMirrored.Filled.VolumeUp, "読み上げ",
-                                tint = if (speaking) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = if (speaking) side.button else side.onBubble.copy(alpha = 0.7f),
                             )
                         }
                     }
