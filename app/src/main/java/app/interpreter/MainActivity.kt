@@ -183,68 +183,90 @@ fun MainScreen(onSettings: () -> Unit) {
     }
 
     val listState = rememberLazyListState()
-    // 新しい発言が来たら、いちばん上（新しいほう）を見せる
+    // 新しい発言が来たら、いちばん下（新しいほう）を見せる
     LaunchedEffect(turns.size) { if (turns.isNotEmpty()) listState.animateScrollToItem(0) }
 
+    // 画面は相手も見るので、ふたりで見るところは英語。
+    // 自分だけが触るところ（片づけ・知らせ・入力の切り替えなど）は自分の言語（日本語）。
+    // ボタンは押しやすいよう下にまとめる。
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-        // ── 上の帯：言語・片づけ・設定 ──
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            LangPicker(me, them) { code ->
-                partnerCode = code
-                st.partnerLang = code
-            }
-            Spacer(Modifier.weight(1f))
-            Text("v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
-            if (confirmClear) {
-                // 片づける前に、その場で一度確かめる（✕ は左、✓ は右端）
-                Text("片づける？", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 6.dp))
-                IconButton(onClick = { confirmClear = false }) { Icon(Icons.Filled.Close, "やめる") }
-                IconButton(onClick = {
-                    confirmClear = false
-                    Store.clearToTrash()
-                    Talk.suggestions.value = emptyMap()
-                    undo = Undo("ゴミ箱に入れました") { Store.trash.value.firstOrNull()?.let { Store.restore(it) } }
-                }) { Icon(Icons.Filled.Check, "片づける", tint = MaterialTheme.colorScheme.primary) }
-            } else {
-                IconButton(onClick = { confirmClear = true }, enabled = turns.isNotEmpty()) {
-                    Icon(Icons.Filled.DeleteSweep, "会話を片づける")
-                }
-                IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, "設定") }
-            }
-        }
-
         UpdateBanner()
 
-        // ── マイク：自分と相手 ──
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            MicButton(
-                label = "自分", sub = me.self, active = listening == true, other = listening == false,
-                modifier = Modifier.weight(1f),
-            ) { mic(true) }
-            MicButton(
-                label = "相手", sub = them.self, active = listening == false, other = listening == true,
-                modifier = Modifier.weight(1f),
-            ) { mic(false) }
+        // ── 会話（新しいものが下） ──
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (turns.isEmpty()) {
+                Text(
+                    "Tap 🎤 and speak, or type and tap ✓.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.align(Alignment.Center).padding(16.dp),
+                )
+            }
+            LazyColumn(
+                state = listState,
+                reverseLayout = true,
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item { Spacer(Modifier.height(4.dp)) }
+                items(turns.asReversed(), key = { it.id }) { t ->
+                    TurnItem(
+                        t = t,
+                        open = openId == t.id,
+                        speaking = speaking == t.id,
+                        suggest = suggestions[t.id],
+                        onToggle = { openId = if (openId == t.id) null else t.id },
+                        onSpeak = { Talk.speak(ctx, t) },
+                        onRetry = { Talk.retranslate(ctx, t.id) },
+                        onEdit = { editingId = t.id; input = t.source; openId = null },
+                        onCopy = { copy(ctx, t.translation.ifBlank { t.source }) },
+                        onDelete = {
+                            openId = null
+                            Store.remove(t.id)?.let { (pos, old) -> undo = Undo("消しました") { Store.undoRemove(pos, old) } }
+                        },
+                        onSuggest = { Talk.suggest(ctx, t.id) },
+                        onCloseSuggest = { Talk.closeSuggestions(t.id) },
+                        onUseReply = { r -> Talk.useReply(ctx, t.id, r) },
+                        onEditReply = { r -> editingId = null; typedMine = true; input = r.mine },
+                    )
+                }
+            }
         }
 
-        // 聞いている間：声の大きさと、その場の文字
+        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+
+        // ── 知らせ・元に戻す（自分向け） ──
+        if (notice.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(notice, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                IconButton(onClick = { Talk.notice.value = "" }) { Icon(Icons.Filled.Close, "閉じる", Modifier.size(18.dp)) }
+            }
+        }
+        undo?.let { u ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(u.label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                TextButton(onClick = { u.action(); undo = null }) { Text("元に戻す") }
+            }
+        }
+
+        // 聞いている間：声の大きさと、その場の文字（ふたりで見る）
         if (listening != null) {
             LinearProgressIndicator(
                 progress = { level },
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(3.dp),
+                modifier = Modifier.fillMaxWidth().height(3.dp),
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    live.ifEmpty { "聞いています…" },
+                    live.ifEmpty { "Listening…" },
                     style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.weight(1f).padding(vertical = 6.dp),
                 )
-                IconButton(onClick = { Talk.cancelListening() }) { Icon(Icons.Filled.Close, "やめる") }
+                IconButton(onClick = { Talk.cancelListening() }) { Icon(Icons.Filled.Close, "Cancel") }
             }
         }
 
         // ── 文字で入れる ──
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             if (editingId == null) {
                 FilterChip(
                     selected = true,
@@ -260,71 +282,63 @@ fun MainScreen(onSettings: () -> Unit) {
                 modifier = Modifier.weight(1f),
                 placeholder = {
                     Text(
-                        if (editingId != null) "直す" else if (typedMine) "${me.name}で入力" else "${them.self}",
+                        when {
+                            editingId != null -> "直す"
+                            typedMine -> "${me.name}で入力"
+                            else -> "Type in ${them.english}"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 },
                 maxLines = 4,
             )
             if (editingId != null || input.isNotEmpty()) {
-                IconButton(onClick = { input = ""; editingId = null }) { Icon(Icons.Filled.Close, "やめる") }
+                IconButton(onClick = { input = ""; editingId = null }) { Icon(Icons.Filled.Close, "Clear") }
             }
             IconButton(enabled = input.isNotBlank(), onClick = {
                 val id = editingId
                 if (id != null) Talk.edit(ctx, id, input) else Talk.submit(ctx, input, typedMine)
                 input = ""
                 editingId = null
-            }) { Icon(Icons.Filled.Check, "訳す", tint = if (input.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline) }
+            }) { Icon(Icons.Filled.Check, "Translate", tint = if (input.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline) }
         }
 
-        // ── 知らせ・元に戻す ──
-        if (notice.isNotEmpty()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(notice, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                IconButton(onClick = { Talk.notice.value = "" }) { Icon(Icons.Filled.Close, "閉じる", Modifier.size(18.dp)) }
-            }
-        }
-        undo?.let { u ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(u.label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                TextButton(onClick = { u.action(); undo = null }) { Text("元に戻す") }
-            }
+        // ── マイク：自分（自分の言語）と相手（英語） ──
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            MicButton(
+                label = "話す", sub = me.self, active = listening == true, other = listening == false,
+                modifier = Modifier.weight(1f),
+            ) { mic(true) }
+            MicButton(
+                label = "Speak", sub = them.self, active = listening == false, other = listening == true,
+                modifier = Modifier.weight(1f),
+            ) { mic(false) }
         }
 
-        HorizontalDivider(Modifier.padding(vertical = 6.dp))
-
-        // ── 会話（新しいものが上） ──
-        if (turns.isEmpty()) {
-            Text(
-                "🎤 を押して話すか、文字を入れて ✓。\n相手の言葉の 💡 で、返事の案が出ます。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.outline,
-                modifier = Modifier.padding(16.dp),
-            )
-        }
-        LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(turns.asReversed(), key = { it.id }) { t ->
-                TurnItem(
-                    t = t,
-                    open = openId == t.id,
-                    speaking = speaking == t.id,
-                    suggest = suggestions[t.id],
-                    onToggle = { openId = if (openId == t.id) null else t.id },
-                    onSpeak = { Talk.speak(ctx, t) },
-                    onRetry = { Talk.retranslate(ctx, t.id) },
-                    onEdit = { editingId = t.id; input = t.source; openId = null },
-                    onCopy = { copy(ctx, t.translation.ifBlank { t.source }) },
-                    onDelete = {
-                        openId = null
-                        Store.remove(t.id)?.let { (pos, old) -> undo = Undo("消しました") { Store.undoRemove(pos, old) } }
-                    },
-                    onSuggest = { Talk.suggest(ctx, t.id) },
-                    onCloseSuggest = { Talk.closeSuggestions(t.id) },
-                    onUseReply = { r -> Talk.useReply(ctx, t.id, r) },
-                    onEditReply = { r -> editingId = null; typedMine = true; input = r.mine },
-                )
+        // ── いちばん下：言語・片づけ・設定 ──
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LangPicker(me, them) { code ->
+                partnerCode = code
+                st.partnerLang = code
             }
-            item { Spacer(Modifier.height(24.dp)) }
+            Spacer(Modifier.weight(1f))
+            if (confirmClear) {
+                // 片づける前に、その場で一度確かめる（✕ は左、✓ は右端）
+                Text("片づける？", style = MaterialTheme.typography.bodySmall)
+                IconButton(onClick = { confirmClear = false }) { Icon(Icons.Filled.Close, "やめる") }
+                IconButton(onClick = {
+                    confirmClear = false
+                    Store.clearToTrash()
+                    Talk.suggestions.value = emptyMap()
+                    undo = Undo("ゴミ箱に入れました") { Store.trash.value.firstOrNull()?.let { Store.restore(it) } }
+                }) { Icon(Icons.Filled.Check, "片づける", tint = MaterialTheme.colorScheme.primary) }
+            } else {
+                Text("v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                IconButton(onClick = { confirmClear = true }, enabled = turns.isNotEmpty()) {
+                    Icon(Icons.Filled.DeleteSweep, "会話を片づける")
+                }
+                IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, "設定") }
+            }
         }
     }
 }
@@ -334,12 +348,12 @@ private fun LangPicker(me: Lang, them: Lang, onPick: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         TextButton(onClick = { open = true }) {
-            Text("${me.name} ⇄ ${them.name}", style = MaterialTheme.typography.titleMedium)
+            Text("${me.english} ⇄ ${them.english}", style = MaterialTheme.typography.titleSmall)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             Langs.all.filter { it.code != me.code }.forEach { l ->
                 DropdownMenuItem(
-                    text = { Text("${l.name}（${l.self}）") },
+                    text = { Text("${l.english}（${l.self}）") },
                     trailingIcon = { if (l.code == them.code) Icon(Icons.Filled.Check, null) },
                     onClick = { open = false; onPick(l.code) },
                 )
@@ -390,7 +404,7 @@ private fun TurnItem(
         ) {
             Column(Modifier.padding(10.dp)) {
                 Text(
-                    (if (t.mine) "自分" else "相手") + "　" + t.source.ifBlank { "…" },
+                    t.source.ifBlank { "…" },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -398,11 +412,11 @@ private fun TurnItem(
                     t.busy -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
                         CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(6.dp))
-                        Text("訳しています…", style = MaterialTheme.typography.bodySmall)
+                        Text("Translating…", style = MaterialTheme.typography.bodySmall)
                     }
                     t.error.isNotEmpty() -> Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(t.error.lines().first(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f, fill = false))
-                        IconButton(onClick = onRetry) { Icon(Icons.Filled.Refresh, "訳し直す") }
+                        IconButton(onClick = onRetry) { Icon(Icons.Filled.Refresh, "Retry") }
                     }
                     else -> Text(t.translation, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 2.dp))
                 }
