@@ -166,8 +166,9 @@ class Listener(
             try {
                 mic.record.startRecording()
                 if (lang != null) turnLoop(mic.record, lang) else autoLoop(mic.record)
-            } catch (e: Exception) {
-                main.post { onError("録音できませんでした: ${e.message}") }
+            } catch (e: Throwable) {
+                dError = " ERR ${e.javaClass.simpleName}: ${e.message}"
+                main.post { onError("録音できませんでした: ${e.javaClass.simpleName} ${e.message}") }
             } finally {
                 mic.release()
             }
@@ -206,6 +207,22 @@ class Listener(
                 main.post { onSilence() }
             }
         }
+    }
+
+    // ── ようすを見るための数 ──
+    @Volatile private var dFrames = 0
+    @Volatile private var dPaused = 0
+    @Volatile private var dLevel = 0
+    @Volatile private var dVoice = 0
+    @Volatile private var dSent = 0
+    @Volatile private var dDropped = 0
+    @Volatile private var dError = ""
+
+    /** 全自動のくわしい表示（マイクの読めた回数・音の大きさ・スマホの聞き取りの反応・送った数） */
+    fun debug(): String {
+        val l = local
+        val rec = if (l == null) "rec:none" else "rec:${l.starts}/${l.partials}/${l.finals} err${l.lastError}${if (l.gaveUp) " STOP" else ""}"
+        return "mic:$dFrames lv:$dLevel voice:$dVoice pause:$dPaused · $rec · sent:$dSent drop:$dDropped$dError"
     }
 
     /** 全自動：スマホの聞き取りが「ひと区切り」と言った（メインスレッドから） */
@@ -255,9 +272,11 @@ class Listener(
             pitch.reset()
             val lenMs = (w.seconds * 1000).toLong()
             if (keep && lenMs >= minMs) {
+                dSent++
                 val secs = maxOf(voicedMs, lenMs) / 1000.0
                 main.post { onUtterance(w.file, secs, hz) }
             } else {
+                dDropped++
                 w.file.delete()
             }
             voicedMs = 0
@@ -266,7 +285,9 @@ class Listener(
         while (running) {
             val n = r.read(buf, 0, buf.size)
             if (n <= 0) continue
+            dFrames++
             if (paused()) {
+                dPaused++
                 // 読み上げ中は聞かない（かたまりの途中なら、そこまでで区切る）
                 close(voicedMs >= AUTO_MIN_VOICE_MS || lastWordsAt > started, 500)
                 pre.clear()
@@ -279,7 +300,9 @@ class Listener(
             val now = System.currentTimeMillis()
             main.post { onLevel(Mic.meter(level)) }
             val voice = isVoice(level)
+            dLevel = level.toInt()
             if (voice) {
+                dVoice++
                 lastVoice = now
                 voicedMs += 100
                 pitch.add(buf, n)

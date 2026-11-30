@@ -45,6 +45,13 @@ class LocalRecognizer(
     private var writer: Thread? = null
     private val recentErrors = ArrayDeque<Long>()
 
+    /** ようすを見るための数（全自動のくわしい表示） */
+    @Volatile var lastError = 0
+    @Volatile var partials = 0
+    @Volatile var finals = 0
+    @Volatile var starts = 0
+    @Volatile var gaveUp = false
+
     fun start() {
         if (active) return
         active = true
@@ -144,6 +151,7 @@ class LocalRecognizer(
             putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
         }
         recognizer = r
+        starts++
         r.startListening(intent)
     }
 
@@ -175,10 +183,12 @@ class LocalRecognizer(
         override fun onEvent(eventType: Int, params: Bundle?) {}
 
         override fun onPartialResults(partialResults: Bundle?) {
+            partials++
             onPartial(texts(partialResults))
         }
 
         override fun onSegmentResults(segmentResults: Bundle) {
+            finals++
             val t = texts(segmentResults)
             if (t.isNotEmpty()) onFinal(t)
             onPartial("")
@@ -196,6 +206,7 @@ class LocalRecognizer(
         }
 
         override fun onError(error: Int) {
+            lastError = error
             if (closing) {
                 complete()
                 return
@@ -209,6 +220,7 @@ class LocalRecognizer(
                 error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
                 error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS
             if (fatal || recentErrors.size >= 8) {
+                gaveUp = true
                 onError("端末内の聞き取りが使えません（コード $error）。設定の「端末内の音声モデルを準備」を試してください。")
                 active = false
                 end()

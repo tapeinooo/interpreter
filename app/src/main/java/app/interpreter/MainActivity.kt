@@ -184,6 +184,7 @@ fun MainScreen(onSettings: () -> Unit) {
     val auto by Talk.auto.collectAsState()
     val autoWorking by Talk.autoWorking.collectAsState()
     val autoStatus by Talk.autoStatus.collectAsState()
+    val autoDebug by Talk.autoDebug.collectAsState()
     val live by Talk.live.collectAsState()
     val level by Talk.level.collectAsState()
     val notice by Talk.notice.collectAsState()
@@ -330,6 +331,10 @@ fun MainScreen(onSettings: () -> Unit) {
                     modifier = Modifier.weight(1f).padding(vertical = 6.dp),
                 )
                 if (!auto) IconButton(onClick = { Talk.cancelListening() }) { Icon(Icons.Filled.Close, "Cancel") }
+            }
+            // 原因を探すための、くわしいようす（小さく）
+            if (auto && autoDebug.isNotEmpty()) {
+                Text(autoDebug, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
             }
         }
 
