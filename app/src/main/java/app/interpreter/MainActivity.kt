@@ -485,7 +485,7 @@ fun MainScreen(onSettings: () -> Unit) {
                     onClick = { Talk.stopAuto() },
                 )
             } else {
-                Text("⇄", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.outline, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                Spacer(Modifier.weight(1f))
             }
             LangPill(me, mine = true, exclude = them.code, onPick = pickMe)
         }
@@ -504,7 +504,7 @@ fun MainScreen(onSettings: () -> Unit) {
                 // 相手は左、自分は右（吹き出しと同じ側）。まん中は全自動
                 if (!face) {
                     MicButton(
-                        mine = false, label = "Speak", sub = them.self, active = listening == false, other = listening == true,
+                        mine = false, label = "Speak", sub = if (hold) "Hold" else them.self, active = listening == false, other = listening == true,
                         modifier = Modifier.weight(1f), hold = hold, onRelease = { Talk.stopListening(ctx) },
                     ) { mic(false) }
                 }
@@ -515,7 +515,7 @@ fun MainScreen(onSettings: () -> Unit) {
                     onClick = { autoMode() },
                 )
                 MicButton(
-                    mine = true, label = if (hold) "押して話す" else "話す", sub = me.self, active = listening == true, other = listening == false,
+                    mine = true, label = "話す", sub = if (hold) "押したまま" else me.self, active = listening == true, other = listening == false,
                     modifier = Modifier.weight(1f), hold = hold, onRelease = { Talk.stopListening(ctx) },
                 ) { mic(true) }
             }
@@ -633,7 +633,7 @@ private fun PartnerHalf(
             Text("Auto: just speak.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(vertical = 8.dp))
         } else {
             MicButton(
-                mine = false, label = if (hold) "Hold to speak" else "Speak", sub = them.self,
+                mine = false, label = "Speak", sub = if (hold) "Hold" else them.self,
                 active = listening == false, other = listening == true,
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp), hold = hold, onRelease = onRelease,
             ) { onMic() }
