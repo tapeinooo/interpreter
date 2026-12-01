@@ -30,7 +30,7 @@ object Talk {
     val listening = MutableStateFlow<Boolean?>(null)
     /** 全自動で聞いている */
     val auto = MutableStateFlow(false)
-    /** 全自動：いまのようす（ふたりで見るので英語） */
+    /** 全自動：いまのようす（""＝聞いている、"hearing"＝声がした、"working"＝文字にしている、"skipped"＝捨てた）。画面ではアイコンで出す */
     val autoStatus = MutableStateFlow("")
     /** 全自動で、文字にしている途中のかたまりの数 */
     val autoWorking = MutableStateFlow(0)
@@ -208,7 +208,9 @@ object Talk {
             ctx, null,
             onLevel = { level.value = it },
             onUtterance = { f, secs, hz -> utterance(ctx, f, secs, hz) },
-            onSpeech = { if (autoWorking.value == 0) autoStatus.value = "Hearing a voice…" },
+            onSpeech = { autoStatus.value = "hearing" },
+            onText = { live.value = it },
+            autoTags = st.autoLangs.filter { it != st.myLang }.map { Langs.of(it).tag },
             // 読み上げ中も聞く設定でなければ、読み上げの間は聞かない
             paused = { !st.listenWhileSpeaking && Speaker.busy() },
             onError = { notice.value = it },
@@ -248,7 +250,7 @@ object Talk {
 
     private fun utterance(ctx: Context, wav: java.io.File, secs: Double, hz: Float) {
         autoWorking.value += 1
-        autoStatus.value = "Heard a voice…"
+        autoStatus.value = "working"
         scope.launch {
             try {
                 autoLock.withLock {
@@ -280,7 +282,7 @@ object Talk {
                     }
                     wav.delete()
                     if (ghost(text, secs)) {
-                        autoStatus.value = if (text.isBlank()) "(no words heard)" else "(skipped: $text)"
+                        autoStatus.value = "skipped"
                         return@withLock
                     }
                     autoStatus.value = ""

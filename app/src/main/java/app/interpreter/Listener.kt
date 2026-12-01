@@ -94,6 +94,8 @@ class Listener(
     private val onUtterance: (File, Double, Float) -> Unit = { _, _, _ -> },
     /** 全自動：スマホの聞き取りが言葉を聞きはじめた */
     private val onSpeech: () -> Unit = {},
+    /** 全自動：ほかに聞く言語（スマホの聞き取りで切り替えを試す） */
+    private val autoTags: List<String> = emptyList(),
     private val paused: () -> Boolean = { false },
     /** 読み上げ中も聞く（「おまかせ」なら電話用のマイク＋エコー消しで開く） */
     private val echoCancel: Boolean = false,
@@ -244,9 +246,21 @@ class Listener(
             main.post {
                 made = LocalRecognizer(
                     context, l.tag,
-                    onFinal = { cutRequested = true; lastWordsAt = System.currentTimeMillis() },
-                    onPartial = { t -> if (t.isNotBlank()) { lastWordsAt = System.currentTimeMillis(); main.post { onSpeech() } } },
+                    onFinal = { t ->
+                        cutRequested = true
+                        lastWordsAt = System.currentTimeMillis()
+                        if (t.isNotBlank()) onText(t)
+                    },
+                    onPartial = { t ->
+                        if (t.isNotBlank()) {
+                            lastWordsAt = System.currentTimeMillis()
+                            onSpeech()
+                            // その場の文字（1行で見せる。英語などは、切り替えのできる機種でだけ正しく出る）
+                            onText(t)
+                        }
+                    },
                     onError = { },
+                    switchTags = autoTags,
                 ).also { it.start() }
                 ready.countDown()
             }

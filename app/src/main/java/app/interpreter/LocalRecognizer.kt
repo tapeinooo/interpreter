@@ -33,6 +33,8 @@ class LocalRecognizer(
     /** 途中の文字 */
     private val onPartial: (String) -> Unit,
     private val onError: (String) -> Unit,
+    /** 全自動：ほかにも聞くかもしれない言語（Android 14 以上なら、話された言語に切り替えて聞く。できない機種では無視される） */
+    private val switchTags: List<String> = emptyList(),
 ) {
     private val main = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
@@ -149,6 +151,13 @@ class LocalRecognizer(
             putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, SAMPLE_RATE)
             // 音が続く限り区切りながら認識し続ける
             putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
+            if (switchTags.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val all = ArrayList((listOf(langTag) + switchTags).distinct())
+                putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES, all)
+                putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, RecognizerIntent.LANGUAGE_SWITCH_QUICK_RESPONSE)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES, all)
+            }
         }
         recognizer = r
         starts++

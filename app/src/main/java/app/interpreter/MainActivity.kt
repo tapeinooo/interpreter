@@ -43,6 +43,8 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
@@ -95,6 +97,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.Color
@@ -369,21 +372,27 @@ fun MainScreen(onSettings: () -> Unit) {
                 progress = { level },
                 modifier = Modifier.fillMaxWidth().height(3.dp),
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (auto && autoWorking > 0) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(6.dp))
+            // ようすはアイコンで、その場の文字は1行で（新しい方を見せる）
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(40.dp)) {
+                val outline = MaterialTheme.colorScheme.outline
+                val active = MaterialTheme.colorScheme.primary
+                Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+                    when {
+                        auto && speaking != null && !st.listenWhileSpeaking -> Icon(Icons.AutoMirrored.Filled.VolumeUp, "読み上げ中（休み）", tint = outline)
+                        auto && autoWorking > 0 -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        auto && autoStatus == "skipped" -> Icon(Icons.Filled.Block, "聞き取れず", tint = outline)
+                        auto && autoStatus == "hearing" -> Icon(Icons.Filled.GraphicEq, "声を聞いている", tint = active)
+                        auto -> Icon(Icons.Filled.Hearing, "聞いている", tint = outline)
+                        else -> Icon(Icons.Filled.GraphicEq, "聞いている", tint = active)
+                    }
                 }
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    if (auto) {
-                        when {
-                            speaking != null && !st.listenWhileSpeaking -> "Paused while speaking…"
-                            autoStatus.isNotEmpty() -> autoStatus
-                            else -> "Listening to both of you…"
-                        }
-                    } else live.ifEmpty { "Listening…" },
+                    live.takeLast(60),
                     style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.weight(1f).padding(vertical = 6.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
                 if (!auto) IconButton(onClick = { Talk.cancelListening() }) { Icon(Icons.Filled.Close, "Cancel") }
             }
