@@ -43,6 +43,9 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Hearing
@@ -218,8 +221,11 @@ fun MainScreen(onSettings: () -> Unit) {
     val speaking by Speaker.speaking.collectAsState()
 
     var partnerCode by remember { mutableStateOf(st.partnerLang) }
+    var myCode by remember { mutableStateOf(st.myLang) }
     var autoLangs by remember { mutableStateOf(st.autoLangs) }
-    val me = Langs.of(st.myLang)
+    var speakAll by remember { mutableStateOf(st.speakAll) }
+    var showInput by remember { mutableStateOf(st.showInput) }
+    val me = Langs.of(myCode)
     val them = Langs.of(partnerCode)
 
     var input by remember { mutableStateOf("") }
@@ -382,8 +388,8 @@ fun MainScreen(onSettings: () -> Unit) {
             }
         }
 
-        // ── 文字で入れる ──
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // ── 文字で入れる（ふだんは隠す。⌨ で出す。直すときは出る） ──
+        if (showInput || editingId != null || input.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
             if (editingId == null) {
                 val chip = sideColors(typedMine)
                 FilterChip(
@@ -424,6 +430,21 @@ fun MainScreen(onSettings: () -> Unit) {
             }) { Icon(Icons.Filled.Check, "Translate", tint = if (input.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline) }
         }
 
+        // ── 言語：それぞれの 🎤 の上に、その言語を出す（押すと選べる） ──
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            LangPill(them, mine = false, exclude = me.code) { code ->
+                partnerCode = code
+                st.partnerLang = code
+                autoLangs = st.autoLangs
+            }
+            Text("⇄", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.outline, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            LangPill(me, mine = true, exclude = them.code) { code ->
+                myCode = code
+                st.myLang = code
+                autoLangs = st.autoLangs
+            }
+        }
+
         // ── マイク：自分（自分の言語）と相手（英語） ──
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
             if (auto) {
@@ -455,13 +476,9 @@ fun MainScreen(onSettings: () -> Unit) {
             }
         }
 
-        // ── いちばん下：言語・片づけ・設定 ──
+        // ── いちばん下：読み上げ・入力・画面の形・片づけ・設定 ──
         Row(verticalAlignment = Alignment.CenterVertically) {
-            LangPicker(me, them) { code ->
-                partnerCode = code
-                st.partnerLang = code
-                autoLangs = st.autoLangs
-            }
+            Text("v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
             Spacer(Modifier.weight(1f))
             if (confirmClear) {
                 // 片づける前に、その場で一度確かめる（✕ は左、✓ は右端）
@@ -474,7 +491,22 @@ fun MainScreen(onSettings: () -> Unit) {
                     undo = Undo("ゴミ箱に入れました") { Store.trash.value.firstOrNull()?.let { Store.restore(it) } }
                 }) { Icon(Icons.Filled.Check, "片づける", tint = MaterialTheme.colorScheme.primary) }
             } else {
-                Text("v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                // 自動の読み上げ ON/OFF
+                IconButton(onClick = {
+                    speakAll = !speakAll
+                    st.speakAll = speakAll
+                    if (!speakAll) Speaker.stop()
+                }) {
+                    Icon(
+                        if (speakAll) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                        if (speakAll) "読み上げ ON" else "読み上げ OFF",
+                        tint = if (speakAll) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                    )
+                }
+                // 文字の入力欄を出す・隠す
+                IconButton(onClick = { showInput = !showInput; st.showInput = showInput }) {
+                    Icon(Icons.Filled.Keyboard, "文字で入れる", tint = if (showInput) MaterialTheme.colorScheme.primary else LocalContentColor.current)
+                }
                 // ふつう ⇄ 向かい合わせ
                 IconButton(onClick = { st.faceToFace = !face; layoutTick++ }) {
                     Icon(Icons.Filled.ScreenRotation, "向かい合わせ", tint = if (face) MaterialTheme.colorScheme.primary else LocalContentColor.current)
@@ -611,18 +643,30 @@ private fun BigView(t: Turn, onClose: () -> Unit) {
     }
 }
 
+/** 言語の札（その人の色）。押すと、その場に一覧が出て選べる */
 @Composable
-private fun LangPicker(me: Lang, them: Lang, onPick: (String) -> Unit) {
+private fun LangPill(lang: Lang, mine: Boolean, exclude: String, onPick: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
+    val c = sideColors(mine)
+    val shape = RoundedCornerShape(50)
     Box {
-        TextButton(onClick = { open = true }) {
-            Text("${me.english} ⇄ ${them.english}", style = MaterialTheme.typography.titleSmall)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .clip(shape)
+                .background(c.bubble)
+                .border(1.dp, c.button, shape)
+                .clickable { open = true }
+                .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        ) {
+            Text(lang.self, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = c.onBubble)
+            Icon(Icons.Filled.ArrowDropDown, "言語を選ぶ", tint = c.onBubble)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            Langs.all.filter { it.code != me.code }.forEach { l ->
+            Langs.all.filter { it.code != exclude }.forEach { l ->
                 DropdownMenuItem(
-                    text = { Text("${l.english}（${l.self}）") },
-                    trailingIcon = { if (l.code == them.code) Icon(Icons.Filled.Check, null) },
+                    text = { Text("${l.self}（${l.name}）") },
+                    trailingIcon = { if (l.code == lang.code) Icon(Icons.Filled.Check, null) },
                     onClick = { open = false; onPick(l.code) },
                 )
             }

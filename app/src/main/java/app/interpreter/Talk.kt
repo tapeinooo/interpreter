@@ -337,7 +337,7 @@ object Talk {
             }
             val done = (Store.get(id) ?: return).copy(translation = out, error = "", busy = false)
             Store.put(done)
-            if ((done.mine && st.speakMine) || (!done.mine && st.speakPartner)) speak(ctx, done)
+            if (st.speakAll && ((done.mine && st.speakMine) || (!done.mine && st.speakPartner))) speak(ctx, done)
         } catch (e: Exception) {
             val cur = Store.get(id) ?: return
             Store.put(cur.copy(error = e.message ?: "訳せませんでした", busy = false))
@@ -391,6 +391,6 @@ object Talk {
         val t = Turn(Store.newId(), true, r.mine, from.code, r.theirs, to.code)
         Store.put(t)
         closeSuggestions(forId)
-        if (st.speakMine) speak(ctx, t)
+        if (st.speakAll && st.speakMine) speak(ctx, t)
     }
 }

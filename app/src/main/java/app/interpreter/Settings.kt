@@ -60,7 +60,12 @@ class Settings(context: Context) {
     /** 吹き出しに「大きく見せる」ボタンを出す */
     var bigButton by bool("bigButton", true)
 
+    /** 文字の入力欄を出す（ふだんは隠す） */
+    var showInput by bool("showInput", false)
+
     // ── 読み上げ ──
+    /** 自動の読み上げ全体の ON/OFF（会話の画面の 🔊 で切り替える） */
+    var speakAll by bool("speakAll", true)
     /** 自分の言葉の訳（相手の言語）を自動で読み上げる */
     var speakMine by bool("speakMine", true)
     /** 相手の言葉の訳（自分の言語）を自動で読み上げる */

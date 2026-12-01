@@ -147,6 +147,7 @@ private fun CommonTab() {
     val them = Langs.of(st.partnerLang)
 
     Heading("読み上げ")
+    Text("会話の画面の下の 🔊 で、自動の読み上げをまとめて止めたり戻したりできます。", style = MaterialTheme.typography.bodySmall)
     var speakMine by remember { mutableStateOf(st.speakMine) }
     Toggle("自分の言葉を${them.name}で読み上げる", "訳ができたらすぐ", speakMine) { speakMine = it; st.speakMine = it }
     var speakPartner by remember { mutableStateOf(st.speakPartner) }
@@ -228,6 +229,8 @@ private fun DisplayTab() {
     Heading("画面の形")
     var face by remember { mutableStateOf(st.faceToFace) }
     Toggle("向かい合わせ", "上半分を逆さにして相手に向けます。机に置いて向かい合うとき。会話の画面の下の ⟲ でも切り替えられます", face) { face = it; st.faceToFace = it }
+    var input by remember { mutableStateOf(st.showInput) }
+    Toggle("文字の入力欄を出す", "ふだんは隠しておき、会話の画面の下の ⌨ で出し入れできます", input) { input = it; st.showInput = it }
     var big by remember { mutableStateOf(st.bigButton) }
     Toggle("「大きく見せる」ボタンを出す", "吹き出しの ⛶ で、訳を画面いっぱいに出します", big) { big = it; st.bigButton = it }
 
