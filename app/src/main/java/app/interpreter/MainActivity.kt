@@ -788,8 +788,7 @@ private fun AutoButton(
                 }
             } else {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Filled.Hearing, null, tint = fg)
-                    Text("Auto", style = MaterialTheme.typography.labelMedium, color = fg)
+                    Text("Auto", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge, color = fg)
                     Text(codes, style = MaterialTheme.typography.labelSmall, color = fg)
                 }
             }
@@ -856,12 +855,12 @@ private fun MicButton(
             },
         contentAlignment = Alignment.Center,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // アイコンは左はしにそろえ、文字は残りの場所のまん中に
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
             Icon(if (active) Icons.Filled.Stop else Icons.Filled.Mic, null, Modifier.size(28.dp), tint = c.onButton)
-            Spacer(Modifier.width(8.dp))
-            Column {
-                Text(label, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, color = c.onButton)
-                Text(sub, style = MaterialTheme.typography.labelMedium, color = c.onButton)
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(label, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, color = c.onButton, maxLines = 1)
+                Text(sub, style = MaterialTheme.typography.labelMedium, color = c.onButton, maxLines = 1)
             }
         }
     }
