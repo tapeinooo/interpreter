@@ -475,12 +475,23 @@ fun MainScreen(onSettings: () -> Unit) {
         // ── 言語：それぞれの 🎤 の上に、その言語を出す（押すと選べる。向かい合わせでは、まん中の行に） ──
         if (!face) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
             LangPill(them, mine = false, exclude = me.code, onPick = pickThem)
-            Text("⇄", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.outline, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            if (auto) {
+                // 全自動の間は、🎤 の段をなくし、止めるボタンを言語の札の間に小さく収める（吹き出しの場所を広く）
+                AutoButton(
+                    running = true, enabled = true, langs = autoLangs, me = me.code, them = them.code,
+                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                    onToggleLang = { code, on -> st.setAutoLang(code, on); autoLangs = st.autoLangs },
+                    compact = true,
+                    onClick = { Talk.stopAuto() },
+                )
+            } else {
+                Text("⇄", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.outline, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            }
             LangPill(me, mine = true, exclude = them.code, onPick = pickMe)
         }
 
         // ── マイク：自分（自分の言語）と相手（英語） ──
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        if (face || !auto) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
             if (auto) {
                 // 全自動：ボタン1つ（押すと止まる。長押しで聞く言語）
                 AutoButton(
@@ -735,6 +746,8 @@ private fun AutoButton(
     them: String,
     modifier: Modifier,
     onToggleLang: (String, Boolean) -> Unit,
+    /** 小さく（言語の札の間に収める。1行） */
+    compact: Boolean = false,
     onClick: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -749,7 +762,7 @@ private fun AutoButton(
     Box(modifier) {
         Box(
             Modifier
-                .height(76.dp)
+                .height(if (compact) 40.dp else 76.dp)
                 .then(if (running) Modifier.fillMaxWidth() else Modifier.widthIn(min = 72.dp))
                 .clip(shape)
                 .background(bg)
@@ -758,7 +771,13 @@ private fun AutoButton(
                 .padding(horizontal = 10.dp),
             contentAlignment = Alignment.Center,
         ) {
-            if (running) {
+            if (running && compact) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Stop, "全自動を止める", Modifier.size(20.dp), tint = fg)
+                    Spacer(Modifier.width(4.dp))
+                    Text("Auto", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1)
+                }
+            } else if (running) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Stop, null, Modifier.size(28.dp), tint = fg)
                     Spacer(Modifier.width(8.dp))
