@@ -530,13 +530,8 @@ private fun PartnerHalf(
                             colors = CardDefaults.cardColors(containerColor = side.bubble, contentColor = side.onBubble),
                             modifier = Modifier.widthIn(max = 360.dp),
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 10.dp)) {
-                                Column(Modifier.weight(1f, fill = false).padding(vertical = 8.dp)) {
-                                    Text(main.ifBlank { "…" }, style = MaterialTheme.typography.titleLarge)
-                                    if (sub.isNotBlank()) {
-                                        Text(sub, style = MaterialTheme.typography.bodySmall, color = side.onBubble.copy(alpha = 0.6f))
-                                    }
-                                }
+                            // 🔊 は吹き出しが寄っている側に（相手から見て、相手の発言は右、こちらの発言は左）
+                            val play: @Composable () -> Unit = {
                                 if (t.translation.isNotBlank()) {
                                     IconButton(onClick = { onSpeak(t) }) {
                                         Icon(
@@ -545,6 +540,16 @@ private fun PartnerHalf(
                                         )
                                     }
                                 }
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
+                                if (t.mine) play()
+                                Column(Modifier.weight(1f, fill = false).padding(vertical = 8.dp, horizontal = 6.dp)) {
+                                    Text(main.ifBlank { "…" }, style = MaterialTheme.typography.titleLarge)
+                                    if (sub.isNotBlank()) {
+                                        Text(sub, style = MaterialTheme.typography.bodySmall, color = side.onBubble.copy(alpha = 0.6f))
+                                    }
+                                }
+                                if (!t.mine) play()
                             }
                         }
                     }
@@ -811,21 +816,14 @@ private fun TurnItem(
                     else -> Text(t.translation, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 2.dp))
                 }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (open) {
-                        IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, "消す") }
-                        IconButton(onClick = onCopy) { Icon(Icons.Filled.ContentCopy, "写す") }
-                        IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, "直す") }
-                    }
-                    if (!t.mine && t.translation.isNotBlank()) {
-                        IconButton(onClick = if (suggest == null) onSuggest else onCloseSuggest) {
-                            Icon(Icons.Filled.Lightbulb, "返事の案", tint = if (suggest != null) side.button else side.onBubble.copy(alpha = 0.7f))
-                        }
-                    }
-                    if (onBig != null && t.translation.isNotBlank()) {
-                        IconButton(onClick = onBig) { Icon(Icons.Filled.Fullscreen, "大きく見せる", tint = side.onBubble.copy(alpha = 0.7f)) }
-                    }
-                    if (t.translation.isNotBlank()) {
+                // ボタンは吹き出しが寄っている側に（自分は右、相手は左）。よく使う 🔊 をいちばん端に
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(0.dp, if (t.mine) Alignment.End else Alignment.Start),
+                    modifier = Modifier.align(if (t.mine) Alignment.End else Alignment.Start),
+                ) {
+                    val buttons = mutableListOf<@Composable () -> Unit>()
+                    if (t.translation.isNotBlank()) buttons += {
                         IconButton(onClick = onSpeak) {
                             Icon(
                                 if (speaking) Icons.Filled.Stop else Icons.AutoMirrored.Filled.VolumeUp, "読み上げ",
@@ -833,6 +831,21 @@ private fun TurnItem(
                             )
                         }
                     }
+                    if (!t.mine && t.translation.isNotBlank()) buttons += {
+                        IconButton(onClick = if (suggest == null) onSuggest else onCloseSuggest) {
+                            Icon(Icons.Filled.Lightbulb, "返事の案", tint = if (suggest != null) side.button else side.onBubble.copy(alpha = 0.7f))
+                        }
+                    }
+                    if (onBig != null && t.translation.isNotBlank()) buttons += {
+                        IconButton(onClick = onBig) { Icon(Icons.Filled.Fullscreen, "大きく見せる", tint = side.onBubble.copy(alpha = 0.7f)) }
+                    }
+                    if (open) {
+                        buttons += { IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, "直す") } }
+                        buttons += { IconButton(onClick = onCopy) { Icon(Icons.Filled.ContentCopy, "写す") } }
+                        buttons += { IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, "消す") } }
+                    }
+                    // 自分は右端から、相手は左端から並べる
+                    (if (t.mine) buttons.asReversed() else buttons).forEach { it() }
                 }
             }
         }

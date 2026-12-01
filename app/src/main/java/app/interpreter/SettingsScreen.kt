@@ -3,6 +3,7 @@ package app.interpreter
 import android.content.Intent
 import android.Manifest
 import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -78,16 +79,26 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val TABS = listOf("よく使う", "AI モデル", "ゴミ箱", "最初の設定")
+private val TABS = listOf("よく使う", "表示", "AI モデル", "最初の設定")
 
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
+    var trash by remember { mutableStateOf(false) }
+    // ゴミ箱を開いているときの「戻る」は設定へ
+    BackHandler(enabled = trash) { trash = false }
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "戻る") }
-            Text("設定", style = MaterialTheme.typography.titleLarge)
+            IconButton(onClick = { if (trash) trash = false else onBack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "戻る") }
+            Text(if (trash) "ゴミ箱" else "設定", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            if (!trash) IconButton(onClick = { trash = true }) { Icon(Icons.Filled.Delete, "ゴミ箱") }
         }
+        if (trash) {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) { TrashTab() }
+        } else {
         Column(Modifier.padding(horizontal = 16.dp)) { UpdateSection() }
         TabRow(selectedTabIndex = tab, modifier = Modifier.padding(top = 8.dp)) {
             TABS.forEachIndexed { i, name ->
@@ -100,10 +111,11 @@ fun SettingsScreen(onBack: () -> Unit) {
         ) {
             when (tab) {
                 0 -> CommonTab()
-                1 -> ModelsTab()
-                2 -> TrashTab()
+                1 -> DisplayTab()
+                2 -> ModelsTab()
                 else -> SetupTab()
             }
+        }
         }
     }
 }
@@ -124,7 +136,7 @@ private fun Heading(text: String) {
     Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
 }
 
-// ── よく使う ──
+// ── よく使う（よく変えるものを上に） ──
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -134,36 +146,55 @@ private fun CommonTab() {
     val me = Langs.of(st.myLang)
     val them = Langs.of(st.partnerLang)
 
-    Heading("画面")
-    var myHue by remember { mutableStateOf(st.myHue) }
-    var partnerHue by remember { mutableStateOf(st.partnerHue) }
-    HuePicker("自分の吹き出しの色", myHue) { myHue = it; st.myHue = it }
-    HuePicker("相手の吹き出しの色", partnerHue) { partnerHue = it; st.partnerHue = it }
-    // 見本
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        val them = sideColors(false)
-        val mine = sideColors(true)
-        Card(colors = CardDefaults.cardColors(containerColor = them.bubble, contentColor = them.onBubble), modifier = Modifier.weight(1f)) {
-            Text("Hello!", modifier = Modifier.padding(10.dp))
-        }
-        Card(colors = CardDefaults.cardColors(containerColor = mine.bubble, contentColor = mine.onBubble), modifier = Modifier.weight(1f)) {
-            Text("こんにちは！", modifier = Modifier.padding(10.dp))
-        }
-    }
-    if (myHue == partnerHue) Text("自分と相手が同じ色だと、見分けにくくなります", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-    var face by remember { mutableStateOf(st.faceToFace) }
-    Toggle("向かい合わせ", "上半分を逆さにして相手に向けます。机に置いて向かい合うとき。会話の画面の下の ⟲ でも切り替えられます", face) { face = it; st.faceToFace = it }
-    var hold by remember { mutableStateOf(st.holdToTalk) }
-    Toggle("🎤 は押している間だけ聞く", "押したまま話し、離すと訳します。周りがうるさい所で区切りが安定します", hold) { hold = it; st.holdToTalk = it }
-    var big by remember { mutableStateOf(st.bigButton) }
-    Toggle("「大きく見せる」ボタンを出す", "吹き出しの ⛶ で、訳を画面いっぱいに出します", big) { big = it; st.bigButton = it }
-
-    HorizontalDivider()
     Heading("読み上げ")
     var speakMine by remember { mutableStateOf(st.speakMine) }
     Toggle("自分の言葉を${them.name}で読み上げる", "訳ができたらすぐ", speakMine) { speakMine = it; st.speakMine = it }
     var speakPartner by remember { mutableStateOf(st.speakPartner) }
     Toggle("相手の言葉を${me.name}で読み上げる", "訳ができたらすぐ", speakPartner) { speakPartner = it; st.speakPartner = it }
+
+    HorizontalDivider()
+    Heading("聞き取り")
+    var hold by remember { mutableStateOf(st.holdToTalk) }
+    Toggle("🎤 は押している間だけ聞く", "押したまま話し、離すと訳します。周りがうるさい所で区切りが安定します", hold) { hold = it; st.holdToTalk = it }
+    var autoStop by remember { mutableStateOf(st.autoStop) }
+    Toggle("話し終わったら自動で止める", "少し黙ると止まって訳します。OFF なら 🎤 をもう一度押して止めます", autoStop) { autoStop = it; st.autoStop = it }
+    var whileSpeaking by remember { mutableStateOf(st.listenWhileSpeaking) }
+    Toggle(
+        "読み上げ中も聞く",
+        "電話と同じエコー消しで、スピーカーの声を消しながら聞きます。拾ってしまった読み上げは捨てます。消え方はスマホによって違います",
+        whileSpeaking,
+    ) { whileSpeaking = it; st.listenWhileSpeaking = it }
+    var relisten by remember { mutableStateOf(st.relisten) }
+    Toggle("ネットがあれば聞き直す", "話し終わったあと Whisper（Groq）で聞き直して、より正確にします", relisten) { relisten = it; st.relisten = it }
+
+    HorizontalDivider()
+    Heading("全自動（Auto）で聞く言語")
+    Text("話されそうな言語を選んでおくと、聞き分けが正確になります。${me.name}と${them.name}はいつも入ります。Auto の長押しでも選べます。", style = MaterialTheme.typography.bodySmall)
+    var autoSet by remember { mutableStateOf(st.autoLangs.toSet()) }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Langs.all.forEach { l ->
+            val fixed = l.code == me.code || l.code == them.code
+            FilterChip(
+                selected = l.code in autoSet,
+                enabled = !fixed,
+                onClick = {
+                    st.setAutoLang(l.code, l.code !in autoSet)
+                    autoSet = st.autoLangs.toSet()
+                },
+                label = { Text(l.name) },
+            )
+        }
+    }
+
+    HorizontalDivider()
+    Heading("返事の案（💡）")
+    ReplyStyle.entries.forEach { s ->
+        var on by remember { mutableStateOf(st.styleOn(s)) }
+        Toggle(s.label, value = on) { on = it; st.setStyle(s, it) }
+    }
+
+    HorizontalDivider()
+    Heading("読み上げの声")
     var rate by remember { mutableStateOf(st.speechRate) }
     Text("速さ ${"%.1f".format(rate)} 倍")
     Slider(value = rate, onValueChange = { rate = it }, onValueChangeFinished = { st.speechRate = rate }, valueRange = 0.5f..1.5f, steps = 9)
@@ -183,44 +214,41 @@ private fun CommonTab() {
     }
 
     HorizontalDivider()
-    Heading("返事の案（💡）")
-    ReplyStyle.entries.forEach { s ->
-        var on by remember { mutableStateOf(st.styleOn(s)) }
-        Toggle(s.label, value = on) { on = it; st.setStyle(s, it) }
-    }
+    Heading("マイク")
+    MicSettings(st)
+}
+
+// ── 表示（見た目。色はめったに変えないので下に） ──
+
+@Composable
+private fun DisplayTab() {
+    val ctx = LocalContext.current
+    val st = remember { Settings(ctx) }
+
+    Heading("画面の形")
+    var face by remember { mutableStateOf(st.faceToFace) }
+    Toggle("向かい合わせ", "上半分を逆さにして相手に向けます。机に置いて向かい合うとき。会話の画面の下の ⟲ でも切り替えられます", face) { face = it; st.faceToFace = it }
+    var big by remember { mutableStateOf(st.bigButton) }
+    Toggle("「大きく見せる」ボタンを出す", "吹き出しの ⛶ で、訳を画面いっぱいに出します", big) { big = it; st.bigButton = it }
 
     HorizontalDivider()
-    Heading("全自動（Auto）で聞く言語")
-    Text("話されそうな言語を選んでおくと、聞き分けが正確になります。${me.name}と${them.name}はいつも入ります。", style = MaterialTheme.typography.bodySmall)
-    var autoSet by remember { mutableStateOf(st.autoLangs.toSet()) }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Langs.all.forEach { l ->
-            val fixed = l.code == me.code || l.code == them.code
-            FilterChip(
-                selected = l.code in autoSet,
-                enabled = !fixed,
-                onClick = {
-                    st.setAutoLang(l.code, l.code !in autoSet)
-                    autoSet = st.autoLangs.toSet()
-                },
-                label = { Text(l.name) },
-            )
+    Heading("色")
+    var myHue by remember { mutableStateOf(st.myHue) }
+    var partnerHue by remember { mutableStateOf(st.partnerHue) }
+    HuePicker("自分の吹き出しの色", myHue) { myHue = it; st.myHue = it }
+    HuePicker("相手の吹き出しの色", partnerHue) { partnerHue = it; st.partnerHue = it }
+    // 見本
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        val them = sideColors(false)
+        val mine = sideColors(true)
+        Card(colors = CardDefaults.cardColors(containerColor = them.bubble, contentColor = them.onBubble), modifier = Modifier.weight(1f)) {
+            Text("Hello!", modifier = Modifier.padding(10.dp))
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = mine.bubble, contentColor = mine.onBubble), modifier = Modifier.weight(1f)) {
+            Text("こんにちは！", modifier = Modifier.padding(10.dp))
         }
     }
-
-    HorizontalDivider()
-    Heading("聞き取り")
-    var autoStop by remember { mutableStateOf(st.autoStop) }
-    Toggle("話し終わったら自動で止める", "少し黙ると止まって訳します。OFF なら 🎤 をもう一度押して止めます", autoStop) { autoStop = it; st.autoStop = it }
-    MicSettings(st)
-    var whileSpeaking by remember { mutableStateOf(st.listenWhileSpeaking) }
-    Toggle(
-        "読み上げ中も聞く",
-        "電話と同じエコー消しで、スピーカーの声を消しながら聞きます。拾ってしまった読み上げは捨てます。消え方はスマホによって違います",
-        whileSpeaking,
-    ) { whileSpeaking = it; st.listenWhileSpeaking = it }
-    var relisten by remember { mutableStateOf(st.relisten) }
-    Toggle("ネットがあれば聞き直す", "話し終わったあと Whisper（Groq）で聞き直して、より正確にします", relisten) { relisten = it; st.relisten = it }
+    if (myHue == partnerHue) Text("自分と相手が同じ色だと、見分けにくくなります", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
 }
 
 @Composable
@@ -412,7 +440,7 @@ private fun Speeds(lines: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
 }
 
-// ── ゴミ箱 ──
+// ── ゴミ箱（設定の右上のアイコンから開く） ──
 
 @Composable
 private fun TrashTab() {
