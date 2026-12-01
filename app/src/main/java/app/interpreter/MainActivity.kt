@@ -297,7 +297,7 @@ fun MainScreen(onSettings: () -> Unit) {
             Box(Modifier.weight(1f).fillMaxWidth().rotate(180f)) {
                 PartnerHalf(
                     turns = turns, them = them, listening = listening, auto = auto, live = live, level = level,
-                    speakingId = speaking, hold = hold,
+                    speakingId = speaking, hold = hold, showPlay = speakAll,
                     onSpeak = { t -> Talk.speak(ctx, t) },
                     onMic = { mic(false) },
                     onRelease = { Talk.stopListening(ctx) },
@@ -329,6 +329,7 @@ fun MainScreen(onSettings: () -> Unit) {
                         reader = face,
                         onBig = if (st.bigButton) ({ bigTurn = t }) else null,
                         showSuggest = st.showSuggest,
+                        showPlay = speakAll,
                         open = openId == t.id,
                         speaking = speaking == t.id,
                         suggest = suggestions[t.id],
@@ -544,6 +545,7 @@ private fun PartnerHalf(
     level: Float,
     speakingId: Long?,
     hold: Boolean,
+    showPlay: Boolean,
     onSpeak: (Turn) -> Unit,
     onMic: () -> Unit,
     onRelease: () -> Unit,
@@ -574,7 +576,7 @@ private fun PartnerHalf(
                         ) {
                             // 🔊 は吹き出しが寄っている側に（相手から見て、相手の発言は右、こちらの発言は左）
                             val play: @Composable () -> Unit = {
-                                if (t.translation.isNotBlank()) {
+                                if (showPlay && t.translation.isNotBlank()) {
                                     IconButton(onClick = { onSpeak(t) }) {
                                         Icon(
                                             if (speakingId == t.id) Icons.Filled.Stop else Icons.AutoMirrored.Filled.VolumeUp, "Play",
@@ -820,6 +822,8 @@ private fun TurnItem(
     onBig: (() -> Unit)? = null,
     /** 💡（返事の案）を出す */
     showSuggest: Boolean = false,
+    /** 🔊 を出す（読み上げが ON のときだけ） */
+    showPlay: Boolean = true,
     open: Boolean,
     speaking: Boolean,
     suggest: Suggest?,
@@ -845,12 +849,12 @@ private fun TurnItem(
                     // 向かい合わせ：自分の発言は、自分の言語（元の文）を大きく
                     Text(t.source, style = MaterialTheme.typography.titleLarge)
                     if (t.translation.isNotBlank()) {
-                        Text(t.translation, style = MaterialTheme.typography.bodyMedium, color = side.onBubble.copy(alpha = 0.7f))
+                        Text(t.translation, style = MaterialTheme.typography.bodySmall, color = side.onBubble.copy(alpha = 0.7f))
                     }
                 } else {
                 Text(
                     t.source.ifBlank { "…" },
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = side.onBubble.copy(alpha = 0.7f),
                 )
                 when {
@@ -879,7 +883,7 @@ private fun TurnItem(
                     modifier = Modifier.align(if (t.mine) Alignment.End else Alignment.Start),
                 ) {
                     val buttons = mutableListOf<@Composable () -> Unit>()
-                    if (t.translation.isNotBlank()) buttons += {
+                    if (showPlay && t.translation.isNotBlank()) buttons += {
                         IconButton(onClick = onSpeak) {
                             Icon(
                                 if (speaking) Icons.Filled.Stop else Icons.AutoMirrored.Filled.VolumeUp, "読み上げ",

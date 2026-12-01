@@ -91,7 +91,13 @@ object Talk {
         }
     }
 
-    /** 確定した区切りを、今の発言に足してすぐ訳す */
+    /** 発言ごとに、最後に訳した元の文（同じなら訳し直さない） */
+    private val segDone = mutableMapOf<Long, String>()
+
+    /**
+     * 確定した区切りを、今の発言に足す。訳は区切りごとの細切れにせず、
+     * それまでの文全体をまとめて訳し直す（訳している間に来た区切りは、次にまとめて訳す）。
+     */
     private fun segment(ctx: Context, mine: Boolean, from: Lang, to: Lang, seg: String) {
         val l = listener ?: return
         val id = liveTurnId ?: Store.newId().also {
@@ -106,17 +112,18 @@ object Talk {
             segLock.withLock {
                 if (id in finalized) return@withLock
                 val cur = Store.get(id) ?: return@withLock
+                val src = cur.source
+                if (src.isBlank() || segDone[id] == src) return@withLock
                 val before = Store.turns.value.takeWhile { it.id != id }.filter { !it.busy }
-                // ここまでの訳も流れとして渡す
-                val sofar = if (cur.translation.isBlank()) before else before + cur.copy(source = cur.source.removeSuffix(seg).trim())
                 val tr = try {
-                    withContext(Dispatchers.IO) { Ai.translate(ctx, st, seg, from, to, sofar) }
+                    withContext(Dispatchers.IO) { Ai.translate(ctx, st, src, from, to, before) }
                 } catch (e: Exception) {
                     return@withLock
                 }
+                segDone[id] = src
                 if (id in finalized) return@withLock
                 val now = Store.get(id) ?: return@withLock
-                Store.put(now.copy(translation = listOf(now.translation, tr).filter { it.isNotBlank() }.joinToString(Langs.joiner(to.code))))
+                Store.put(now.copy(translation = tr))
             }
         }
     }
@@ -245,6 +252,11 @@ object Talk {
             (secs < 1.5 && ghosts.any { t == it || t.removeSuffix(".") == it.removeSuffix(".") || (it.length > 4 && t.contains(it)) })
     }
 
+    /** 全自動：同じ人がこの時間のうちに続けて話したら、前の吹き出しにまとめる */
+    private const val MERGE_MS = 5_000L
+    private var lastAutoId = 0L
+    private var lastAutoAt = 0L
+
     /** 全自動：いちばん最近に相手が話した言語（自分の言葉はこの言語に訳す） */
     private var lastPartner = "en"
 
@@ -294,9 +306,31 @@ object Talk {
                     if (!mine) lastPartner = code
                     val from = if (mine) me else Langs.of(code)
                     val to = if (mine) Langs.of(if (lastPartner in allowed) lastPartner else st.partnerLang) else me
-                    val t = Turn(Store.newId(), mine, text, from.code, dstLang = to.code, busy = true, pitch = hz)
-                    Store.put(t)
-                    translate(ctx, t.id)
+                    live.value = ""
+                    val now = System.currentTimeMillis()
+                    val last = Store.turns.value.lastOrNull()
+                    val merge = last != null && last.id == lastAutoId && last.mine == mine && last.srcLang == from.code &&
+                        !last.busy && last.error.isEmpty() && now - lastAutoAt < MERGE_MS && last.source.length < 400
+                    lastAutoAt = now
+                    if (merge && last != null) {
+                        // 同じ人が続けて話した：前の吹き出しに足して、文全体をまとめて訳し直す。
+                        // 読み上げは、足した分だけ（同じところを2回読まないため）
+                        val joined = last.source + Langs.joiner(from.code) + text
+                        Store.put(last.copy(source = joined, busy = true))
+                        if (wantsSpeech(st, mine)) {
+                            val before = Store.turns.value.filter { !it.busy } + last
+                            val piece = runCatching {
+                                withContext(Dispatchers.IO) { Ai.translate(ctx, st, text, from, to, before) }
+                            }.getOrNull()
+                            if (piece != null) Speaker.speak(st, piece, to, last.id, hz)
+                        }
+                        translate(ctx, last.id, speakIt = false)
+                    } else {
+                        val t = Turn(Store.newId(), mine, text, from.code, dstLang = to.code, busy = true, pitch = hz)
+                        lastAutoId = t.id
+                        Store.put(t)
+                        translate(ctx, t.id)
+                    }
                 }
             } finally {
                 autoWorking.value -= 1
@@ -329,7 +363,7 @@ object Talk {
         scope.launch { translate(ctx, id) }
     }
 
-    private suspend fun translate(ctx: Context, id: Long) {
+    private suspend fun translate(ctx: Context, id: Long, speakIt: Boolean = true) {
         val st = Settings(ctx)
         val t = Store.get(id) ?: return
         val before = Store.turns.value.takeWhile { it.id != id }.filter { !it.busy }
@@ -339,7 +373,7 @@ object Talk {
             }
             val done = (Store.get(id) ?: return).copy(translation = out, error = "", busy = false)
             Store.put(done)
-            if (st.speakAll && ((done.mine && st.speakMine) || (!done.mine && st.speakPartner))) speak(ctx, done)
+            if (speakIt && wantsSpeech(st, done.mine)) speak(ctx, done)
         } catch (e: Exception) {
             val cur = Store.get(id) ?: return
             Store.put(cur.copy(error = e.message ?: "訳せませんでした", busy = false))
@@ -347,6 +381,8 @@ object Talk {
     }
 
     // ── 読み上げ ──
+
+    private fun wantsSpeech(st: Settings, mine: Boolean) = st.speakAll && (if (mine) st.speakMine else st.speakPartner)
 
     fun speak(ctx: Context, t: Turn) {
         if (t.translation.isBlank()) return
