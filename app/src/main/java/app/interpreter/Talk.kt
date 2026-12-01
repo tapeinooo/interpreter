@@ -36,6 +36,18 @@ object Talk {
     val autoWorking = MutableStateFlow(0)
     /** その場の文字（まだ確定していない分） */
     val live = MutableStateFlow("")
+    /** 向かい合わせ用：言語ごとのその場の文字（自分の言語の行・相手の言語の行） */
+    val liveMe = MutableStateFlow("")
+    val liveThem = MutableStateFlow("")
+
+    private fun setLive(mine: Boolean?, text: String) {
+        live.value = text
+        when (mine) {
+            true -> liveMe.value = text
+            false -> liveThem.value = text
+            null -> { liveMe.value = text; liveThem.value = text }
+        }
+    }
     val level = MutableStateFlow(0f)
     /** 画面の上に出す知らせ（エラーなど） */
     val notice = MutableStateFlow("")
@@ -71,12 +83,12 @@ object Talk {
         // 読み上げ中も聞く設定なら、読み上げは止めない
         if (!st.listenWhileSpeaking) Speaker.stop()
         val (from, to) = langs(st, mine)
-        live.value = ""
+        setLive(null, "")
         notice.value = ""
         liveTurnId = null
         val l = Listener(
             ctx, from, st.autoStop && !hold,
-            onText = { live.value = it },
+            onText = { setLive(mine, it) },
             onSegment = { seg -> segment(ctx, mine, from, to, seg) },
             onLevel = { level.value = it },
             onSilence = { stopListening(ctx) },
@@ -106,7 +118,7 @@ object Talk {
         }
         Store.get(id)?.let { Store.put(it.copy(source = l.text)) }
         // その場の文字は、確定した分を発言に移したので空にする
-        live.value = ""
+        setLive(null, "")
         val st = Settings(ctx)
         scope.launch {
             segLock.withLock {
@@ -135,7 +147,7 @@ object Talk {
             listener = null
             listening.value = null
             level.value = 0f
-            live.value = ""
+            setLive(null, "")
             val id = liveTurnId
             liveTurnId = null
             heard(ctx, mine, r, id)
@@ -147,7 +159,7 @@ object Talk {
         listener = null
         listening.value = null
         level.value = 0f
-        live.value = ""
+        setLive(null, "")
         liveTurnId?.let { id -> if (Store.get(id)?.busy == true) Store.remove(id) }
         liveTurnId = null
         stopAuto()
@@ -216,7 +228,13 @@ object Talk {
             onLevel = { level.value = it },
             onUtterance = { f, secs, hz -> utterance(ctx, f, secs, hz) },
             onSpeech = { autoStatus.value = "hearing" },
-            onText = { live.value = it },
+            onAutoText = { t, code ->
+                // 言語が分からなければ、自分の言語でなさそうなら相手の行へ
+                val mineLang = code.isNotEmpty() && code == st.myLang
+                setLive(mineLang, t)
+                // もう片方の行は空に（いま話している人の行だけ見せる）
+                if (mineLang) liveThem.value = "" else liveMe.value = ""
+            },
             autoTags = st.autoLangs.filter { it != st.myLang }.map { Langs.of(it).tag },
             // 読み上げ中も聞く設定でなければ、読み上げの間は聞かない
             paused = { !st.listenWhileSpeaking && Speaker.busy() },
@@ -306,7 +324,7 @@ object Talk {
                     if (!mine) lastPartner = code
                     val from = if (mine) me else Langs.of(code)
                     val to = if (mine) Langs.of(if (lastPartner in allowed) lastPartner else st.partnerLang) else me
-                    live.value = ""
+                    setLive(null, "")
                     val now = System.currentTimeMillis()
                     val last = Store.turns.value.lastOrNull()
                     val merge = last != null && last.id == lastAutoId && last.mine == mine && last.srcLang == from.code &&

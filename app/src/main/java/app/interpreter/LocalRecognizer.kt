@@ -35,6 +35,8 @@ class LocalRecognizer(
     private val onError: (String) -> Unit,
     /** 全自動：ほかにも聞くかもしれない言語（Android 14 以上なら、話された言語に切り替えて聞く。できない機種では無視される） */
     private val switchTags: List<String> = emptyList(),
+    /** Android 14 以上：スマホの聞き取りが当てた言語（例 en-US） */
+    private val onLanguage: (String) -> Unit = {},
 ) {
     private val main = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
@@ -190,6 +192,12 @@ class LocalRecognizer(
         override fun onBufferReceived(buffer: ByteArray?) {}
         override fun onEndOfSpeech() {}
         override fun onEvent(eventType: Int, params: Bundle?) {}
+
+        override fun onLanguageDetection(results: Bundle) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                results.getString(SpeechRecognizer.DETECTED_LANGUAGE)?.let { if (it.isNotBlank()) onLanguage(it) }
+            }
+        }
 
         override fun onPartialResults(partialResults: Bundle?) {
             partials++

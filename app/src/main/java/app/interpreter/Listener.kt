@@ -96,6 +96,8 @@ class Listener(
     private val onSpeech: () -> Unit = {},
     /** 全自動：ほかに聞く言語（スマホの聞き取りで切り替えを試す） */
     private val autoTags: List<String> = emptyList(),
+    /** 全自動：その場の文字と、その言語のコード（分からなければ ""） */
+    private val onAutoText: (String, String) -> Unit = { _, _ -> },
     private val paused: () -> Boolean = { false },
     /** 読み上げ中も聞く（「おまかせ」なら電話用のマイク＋エコー消しで開く） */
     private val echoCancel: Boolean = false,
@@ -227,6 +229,16 @@ class Listener(
         return "mic:$dFrames lv:$dLevel voice:$dVoice pause:$dPaused · $rec · sent:$dSent drop:$dDropped$dError"
     }
 
+    /** 全自動：スマホの聞き取りが当てた言語（Android 14 以上。できない機種では空） */
+    @Volatile private var detectedTag = ""
+
+    /** その場の文字の言語：スマホが当てた言語 → 文字の種類（かななら日本語）の順で見る */
+    private fun guessLang(t: String): String {
+        val d = detectedTag.substringBefore('-').lowercase()
+        if (d.isNotEmpty() && Langs.all.any { it.code == d }) return d
+        return Langs.find("", t)
+    }
+
     /** 全自動：スマホの聞き取りが「ひと区切り」と言った（メインスレッドから） */
     @Volatile private var cutRequested = false
     /** 全自動：スマホの聞き取りが最後に言葉を出した時刻 */
@@ -249,18 +261,19 @@ class Listener(
                     onFinal = { t ->
                         cutRequested = true
                         lastWordsAt = System.currentTimeMillis()
-                        if (t.isNotBlank()) onText(t)
+                        if (t.isNotBlank()) onAutoText(t, guessLang(t))
                     },
                     onPartial = { t ->
                         if (t.isNotBlank()) {
                             lastWordsAt = System.currentTimeMillis()
                             onSpeech()
                             // その場の文字（1行で見せる。英語などは、切り替えのできる機種でだけ正しく出る）
-                            onText(t)
+                            onAutoText(t, guessLang(t))
                         }
                     },
                     onError = { },
                     switchTags = autoTags,
+                    onLanguage = { tag -> detectedTag = tag },
                 ).also { it.start() }
                 ready.countDown()
             }

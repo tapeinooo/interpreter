@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicNone
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
@@ -218,6 +219,8 @@ fun MainScreen(onSettings: () -> Unit) {
     val autoWorking by Talk.autoWorking.collectAsState()
     val autoStatus by Talk.autoStatus.collectAsState()
     val live by Talk.live.collectAsState()
+    val liveMe by Talk.liveMe.collectAsState()
+    val liveThem by Talk.liveThem.collectAsState()
     val level by Talk.level.collectAsState()
     val notice by Talk.notice.collectAsState()
     val suggestions by Talk.suggestions.collectAsState()
@@ -288,6 +291,34 @@ fun MainScreen(onSettings: () -> Unit) {
     // 画面は相手も見るので、ふたりで見るところは英語。
     // 自分だけが触るところ（片づけ・知らせ・入力の切り替えなど）は自分の言語（日本語）。
     // ボタンは押しやすいよう下にまとめる。
+
+    // 聞いているようすのアイコン
+    val statusIcon: @Composable () -> Unit = {
+        val outline = MaterialTheme.colorScheme.outline
+        val active = MaterialTheme.colorScheme.primary
+        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+            when {
+                auto && speaking != null && !st.listenWhileSpeaking -> Icon(Icons.AutoMirrored.Filled.VolumeUp, "読み上げ中（休み）", tint = outline)
+                auto && autoWorking > 0 -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                auto && autoStatus == "skipped" -> Icon(Icons.Filled.Block, "聞き取れず", tint = outline)
+                auto && autoStatus == "hearing" -> Icon(Icons.Filled.GraphicEq, "声を聞いている", tint = active)
+                auto -> Icon(Icons.Filled.Hearing, "聞いている", tint = outline)
+                listening != null -> Icon(Icons.Filled.GraphicEq, "聞いている", tint = active)
+                else -> Icon(Icons.Filled.MicNone, "止まっている", tint = outline)
+            }
+        }
+    }
+    val pickThem: (String) -> Unit = { code ->
+        partnerCode = code
+        st.partnerLang = code
+        autoLangs = st.autoLangs
+    }
+    val pickMe: (String) -> Unit = { code ->
+        myCode = code
+        st.myLang = code
+        autoLangs = st.autoLangs
+    }
+
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         UpdateBanner()
@@ -296,13 +327,22 @@ fun MainScreen(onSettings: () -> Unit) {
         if (face) {
             Box(Modifier.weight(1f).fillMaxWidth().rotate(180f)) {
                 PartnerHalf(
-                    turns = turns, them = them, listening = listening, auto = auto, live = live, level = level,
+                    turns = turns, them = them, listening = listening, auto = auto,
                     speakingId = speaking, hold = hold, showPlay = speakAll,
                     onSpeak = { t -> Talk.speak(ctx, t) },
                     onMic = { mic(false) },
                     onRelease = { Talk.stopListening(ctx) },
                 )
             }
+            // ── まん中：言語ごとに1行。その場の文字と言語の札（どちらも、その人から見て右に札） ──
+            HorizontalDivider(thickness = 2.dp, modifier = Modifier.padding(vertical = 2.dp))
+            Box(Modifier.fillMaxWidth().rotate(180f)) {
+                LiveRow(them, mine = false, text = liveThem, exclude = me.code, icon = statusIcon, onPick = pickThem)
+            }
+            if (listening != null || auto) {
+                LinearProgressIndicator(progress = { level }, modifier = Modifier.fillMaxWidth().height(2.dp))
+            }
+            LiveRow(me, mine = true, text = liveMe, exclude = them.code, icon = statusIcon, onPick = pickMe)
             HorizontalDivider(thickness = 2.dp, modifier = Modifier.padding(vertical = 2.dp))
         }
 
@@ -367,8 +407,8 @@ fun MainScreen(onSettings: () -> Unit) {
             }
         }
 
-        // 聞いている間：声の大きさと、その場の文字（ふたりで見る）
-        if (listening != null || auto) {
+        // 聞いている間：声の大きさと、その場の文字（ふたりで見る。向かい合わせでは、まん中の行に出す）
+        if (!face && (listening != null || auto)) {
             LinearProgressIndicator(
                 progress = { level },
                 modifier = Modifier.fillMaxWidth().height(3.dp),
@@ -377,16 +417,7 @@ fun MainScreen(onSettings: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(40.dp)) {
                 val outline = MaterialTheme.colorScheme.outline
                 val active = MaterialTheme.colorScheme.primary
-                Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
-                    when {
-                        auto && speaking != null && !st.listenWhileSpeaking -> Icon(Icons.AutoMirrored.Filled.VolumeUp, "読み上げ中（休み）", tint = outline)
-                        auto && autoWorking > 0 -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        auto && autoStatus == "skipped" -> Icon(Icons.Filled.Block, "聞き取れず", tint = outline)
-                        auto && autoStatus == "hearing" -> Icon(Icons.Filled.GraphicEq, "声を聞いている", tint = active)
-                        auto -> Icon(Icons.Filled.Hearing, "聞いている", tint = outline)
-                        else -> Icon(Icons.Filled.GraphicEq, "聞いている", tint = active)
-                    }
-                }
+                statusIcon()
                 Spacer(Modifier.width(8.dp))
                 Text(
                     live.takeLast(60),
@@ -441,19 +472,11 @@ fun MainScreen(onSettings: () -> Unit) {
             }) { Icon(Icons.Filled.Check, "Translate", tint = if (input.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline) }
         }
 
-        // ── 言語：それぞれの 🎤 の上に、その言語を出す（押すと選べる） ──
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
-            LangPill(them, mine = false, exclude = me.code) { code ->
-                partnerCode = code
-                st.partnerLang = code
-                autoLangs = st.autoLangs
-            }
+        // ── 言語：それぞれの 🎤 の上に、その言語を出す（押すと選べる。向かい合わせでは、まん中の行に） ──
+        if (!face) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            LangPill(them, mine = false, exclude = me.code, onPick = pickThem)
             Text("⇄", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.outline, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-            LangPill(me, mine = true, exclude = them.code) { code ->
-                myCode = code
-                st.myLang = code
-                autoLangs = st.autoLangs
-            }
+            LangPill(me, mine = true, exclude = them.code, onPick = pickMe)
         }
 
         // ── マイク：自分（自分の言語）と相手（英語） ──
@@ -541,8 +564,6 @@ private fun PartnerHalf(
     them: Lang,
     listening: Boolean?,
     auto: Boolean,
-    live: String,
-    level: Float,
     speakingId: Long?,
     hold: Boolean,
     showPlay: Boolean,
@@ -567,8 +588,8 @@ private fun PartnerHalf(
                 items(turns.asReversed(), key = { it.id }) { t ->
                     // 相手から見て、相手の発言は右、自分の発言は左
                     val side = sideColors(t.mine)
+                    // 狭いので、相手の言語の文だけ（原文は出さない）
                     val main = if (t.mine) t.translation else t.source
-                    val sub = if (t.mine) t.source else t.translation
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (t.mine) Alignment.Start else Alignment.End) {
                         Card(
                             colors = CardDefaults.cardColors(containerColor = side.bubble, contentColor = side.onBubble),
@@ -589,9 +610,6 @@ private fun PartnerHalf(
                                 if (t.mine) play()
                                 Column(Modifier.weight(1f, fill = false).padding(vertical = 8.dp, horizontal = 6.dp)) {
                                     Text(main.ifBlank { "…" }, style = MaterialTheme.typography.titleLarge)
-                                    if (sub.isNotBlank()) {
-                                        Text(sub, style = MaterialTheme.typography.bodySmall, color = side.onBubble.copy(alpha = 0.6f))
-                                    }
                                 }
                                 if (!t.mine) play()
                             }
@@ -599,10 +617,6 @@ private fun PartnerHalf(
                     }
                 }
             }
-        }
-        if (listening == false) {
-            LinearProgressIndicator(progress = { level }, modifier = Modifier.fillMaxWidth().height(3.dp))
-            Text(live.ifEmpty { "Listening…" }, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 4.dp))
         }
         if (auto) {
             Text("Auto: just speak.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(vertical = 8.dp))
@@ -652,6 +666,27 @@ private fun BigView(t: Turn, onClose: () -> Unit) {
                 IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "閉じる") }
             }
         }
+    }
+}
+
+/** 向かい合わせのまん中の1行：その言語のその場の文字と、言語の札（右はし） */
+@Composable
+private fun LiveRow(lang: Lang, mine: Boolean, text: String, exclude: String, icon: @Composable () -> Unit, onPick: (String) -> Unit) {
+    val c = sideColors(mine)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().height(48.dp).background(c.bubble.copy(alpha = 0.35f)).padding(horizontal = 6.dp),
+    ) {
+        icon()
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text.takeLast(60),
+            style = MaterialTheme.typography.bodyLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        LangPill(lang, mine = mine, exclude = exclude, onPick = onPick)
     }
 }
 
@@ -845,14 +880,12 @@ private fun TurnItem(
             modifier = Modifier.widthIn(max = 360.dp).clickable { onToggle() },
         ) {
             Column(Modifier.padding(10.dp)) {
-                if (reader && t.mine && !t.busy && t.error.isEmpty()) {
-                    // 向かい合わせ：自分の発言は、自分の言語（元の文）を大きく
-                    Text(t.source, style = MaterialTheme.typography.titleLarge)
-                    if (t.translation.isNotBlank()) {
-                        Text(t.translation, style = MaterialTheme.typography.bodySmall, color = side.onBubble.copy(alpha = 0.7f))
-                    }
+                if (reader && t.mine) {
+                    // 向かい合わせ：自分の発言は、自分の言語（元の文）だけ。狭いので訳は出さない
+                    Text(t.source.ifBlank { "…" }, style = MaterialTheme.typography.titleLarge)
                 } else {
-                Text(
+                // 向かい合わせでは、相手の発言も訳だけ（原文は出さない）
+                if (!reader) Text(
                     t.source.ifBlank { "…" },
                     style = MaterialTheme.typography.bodySmall,
                     color = side.onBubble.copy(alpha = 0.7f),
