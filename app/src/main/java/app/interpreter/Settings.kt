@@ -112,6 +112,8 @@ class Settings(context: Context) {
     var relisten by bool("relisten", true)
 
     // ── 回答案 ──
+    /** 相手の吹き出しに 💡（返事の案）を出す。ふだんは出さない */
+    var showSuggest by bool("showSuggest", false)
     fun styleOn(s: ReplyStyle): Boolean = p.getBoolean("style_${s.name}", true)
     fun setStyle(s: ReplyStyle, on: Boolean) = p.edit().putBoolean("style_${s.name}", on).apply()
     val styles: List<ReplyStyle> get() = ReplyStyle.entries.filter { styleOn(it) }

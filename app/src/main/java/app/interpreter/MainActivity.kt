@@ -307,7 +307,7 @@ fun MainScreen(onSettings: () -> Unit) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (turns.isEmpty()) {
                 Text(
-                    "Tap 🎤 and speak, or type and tap ✓.",
+                    "Tap 🎤 and speak.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.outline,
                     modifier = Modifier.align(Alignment.Center).padding(16.dp),
@@ -325,6 +325,7 @@ fun MainScreen(onSettings: () -> Unit) {
                         t = t,
                         reader = face,
                         onBig = if (st.bigButton) ({ bigTurn = t }) else null,
+                        showSuggest = st.showSuggest,
                         open = openId == t.id,
                         speaking = speaking == t.id,
                         suggest = suggestions[t.id],
@@ -808,6 +809,8 @@ private fun TurnItem(
     reader: Boolean = false,
     /** 大きく見せる（null ならボタンを出さない） */
     onBig: (() -> Unit)? = null,
+    /** 💡（返事の案）を出す */
+    showSuggest: Boolean = false,
     open: Boolean,
     speaking: Boolean,
     suggest: Suggest?,
@@ -875,7 +878,7 @@ private fun TurnItem(
                             )
                         }
                     }
-                    if (!t.mine && t.translation.isNotBlank()) buttons += {
+                    if (showSuggest && !t.mine && t.translation.isNotBlank()) buttons += {
                         IconButton(onClick = if (suggest == null) onSuggest else onCloseSuggest) {
                             Icon(Icons.Filled.Lightbulb, "返事の案", tint = if (suggest != null) side.button else side.onBubble.copy(alpha = 0.7f))
                         }

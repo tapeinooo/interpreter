@@ -188,13 +188,6 @@ private fun CommonTab() {
     }
 
     HorizontalDivider()
-    Heading("返事の案（💡）")
-    ReplyStyle.entries.forEach { s ->
-        var on by remember { mutableStateOf(st.styleOn(s)) }
-        Toggle(s.label, value = on) { on = it; st.setStyle(s, it) }
-    }
-
-    HorizontalDivider()
     Heading("読み上げの声")
     var rate by remember { mutableStateOf(st.speechRate) }
     Text("速さ ${"%.1f".format(rate)} 倍")
@@ -217,6 +210,16 @@ private fun CommonTab() {
     HorizontalDivider()
     Heading("マイク")
     MicSettings(st)
+    HorizontalDivider()
+    Heading("返事の案（💡）")
+    var suggestOn by remember { mutableStateOf(st.showSuggest) }
+    Toggle("相手の吹き出しに 💡 を出す", "押すと、自分がどう返すかの案を AI が作ります", suggestOn) { suggestOn = it; st.showSuggest = it }
+    if (suggestOn) {
+        ReplyStyle.entries.forEach { s ->
+            var on by remember { mutableStateOf(st.styleOn(s)) }
+            Toggle(s.label, value = on) { on = it; st.setStyle(s, it) }
+        }
+    }
 }
 
 // ── 表示（見た目。色はめったに変えないので下に） ──
