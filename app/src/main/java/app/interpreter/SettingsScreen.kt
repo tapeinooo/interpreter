@@ -438,11 +438,12 @@ private fun ModelsTab() {
 private fun Speeds(lines: String) {
     val ctx = LocalContext.current
     val st = remember { Settings(ctx) }
-    val text = Cand.parse(lines).joinToString("\n") { c ->
+    val text = Cand.parse(lines).joinToString("\n") { orig ->
+        val c = Ai.shown(ctx, st, orig)
         val ms = Ai.avgMs(ctx, c)
         val rest = Cooldown.remainingMs(c.key)
         val used = Ai.usageText(ctx, st, c)
-        "・${c.key}：" + (if (ms != null) "%.1f 秒".format(ms / 1000.0) else "まだ使っていない") +
+        "・${orig.key}${if (orig != c) "（${c.model}）" else ""}：" + (if (ms != null) "%.1f 秒".format(ms / 1000.0) else "まだ使っていない") +
             (if (used.isNotEmpty()) "・$used" else "") +
             (if (rest > 0) "（休み中 あと${rest / 60_000 + 1}分）" else "")
     }

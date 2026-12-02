@@ -44,6 +44,9 @@ object Ai {
 
     fun avgMs(ctx: Context, c: Cand): Long? = lat(ctx).getLong(c.key, -1).takeIf { it >= 0 }
 
+    /** 設定に出す名前：auto なら、いま選ばれているモデル */
+    fun shown(ctx: Context, st: Settings, c: Cand): Cand = resolve(ctx, st, c, fetch = false)
+
     private fun ordered(ctx: Context, list: List<Cand>): List<Cand> {
         val (slow, fast) = list.partition { (avgMs(ctx, it) ?: 0) > SLOW_MS }
         return fast + slow
