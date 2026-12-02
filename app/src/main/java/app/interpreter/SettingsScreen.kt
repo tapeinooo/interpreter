@@ -415,7 +415,7 @@ private fun ModelsTab() {
     val ctx = LocalContext.current
     val st = remember { Settings(ctx) }
     Text(
-        "上から順に使います。制限にかかったら次へ。遅いもの（いつも 6 秒以上）は自動で後ろに回します。\n1行に「groq:モデル名」のように書きます（gemini・openrouter・cerebras・mistral・github・cloudflare）。キーを入れていないものは飛ばします。「gemini:auto-lite」「gemini:auto-flash」は、使える新しいモデルを自動で選びます。\nGroq の無料枠は、12/14 からモデルごとに 1 日 100 回・1 分 10 回、Whisper の音声は 1 日 2 時間までです。",
+        "上から順に使います。制限にかかったら次へ。遅いもの（いつも 6 秒以上）は自動で後ろに回します。\n1行に「groq:モデル名」のように書きます（gemini・openrouter・cerebras・mistral・cloudflare）。キーを入れていないものは飛ばします。「gemini:auto-lite」「gemini:auto-flash」は、使える新しいモデルを自動で選びます。\nGroq の無料枠は、12/14 からモデルごとに 1 日 100 回・1 分 10 回、Whisper の音声は 1 日 2 時間までです。",
         style = MaterialTheme.typography.bodySmall,
     )
     var chat by remember { mutableStateOf(st.chatModels) }

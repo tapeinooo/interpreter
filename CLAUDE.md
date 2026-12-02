@@ -23,7 +23,7 @@ https://raw.githubusercontent.com/tapeinooo/app-rules/main/RULES.md を開く）
 
 - `Talk.kt`：流れ。🎤：区切りごとに、それまでの文全体をまとめて訳し直して書く → 話し終わったら聞き直して全体を訳し直す（修正）→ 読み上げ。全自動：声のかたまりごとに Whisper（言語も当てる）→ 言語で話し手を決める（同じ人が 5 秒以内に続けたら前の吹き出しにまとめ、文全体を訳し直す。読み上げは足した分だけ）→ 訳す → 読み上げ（読み上げ中は聞かない。設定「読み上げ中も聞く」なら電話用マイク＋エコー消しで聞き続け、読み上げた文とほぼ同じ文は捨てる＝`Speaker.isEcho`）。💡 の返事の案
 - `Ai.kt`：訳・返事の案・聞き直し。モデルを上から試し、制限なら休ませて次へ、遅いものは後ろへ。`gemini:auto-lite`・`auto-flash` は使える新しいモデルを自動で選ぶ。今日使った回数・音声の長さを数えて設定に出す
-- 使える AI は、無料で十分使えて、クレジットカードの登録が要らないものだけ（利用者の方針）：訳は gemini・groq・cerebras・mistral・github・cloudflare・openrouter（OpenAI と同じ形のものは `OpenAiCompat`、入り口は `Ai.COMPAT`）。聞き取りは groq・cloudflare・mistral・gemini（音声を聞ける）。SambaNova・NVIDIA・Hugging Face・Deepgram はやめた（`Settings.REMOVED`）。キーは `Settings.key(id)`。キーのないものは飛ばす
+- 使える AI は、無料で十分使えて、クレジットカードの登録が要らないものだけ（利用者の方針）：訳は gemini・groq・cerebras・mistral・cloudflare・openrouter（OpenAI と同じ形のものは `OpenAiCompat`、入り口は `Ai.COMPAT`）。聞き取りは groq・cloudflare・mistral・gemini（音声を聞ける）。SambaNova・NVIDIA・Hugging Face・Deepgram・GitHub Models（2026/7/30 に終了）はやめた（`Settings.REMOVED`）。キーは `Settings.key(id)`。キーのないものは飛ばす
 - 無料枠：Groq は 2026/12/14 からモデルごとに 1 日 100 回・1 分 10 回、Whisper は音声 1 日 2 時間。なので訳は Gemini を先に、🎤 の聞き直しははじめ OFF、話している間の訳は 3 秒に 1 回に間引く
 - `Mic.kt`：マイクの取り方（おまかせ・声向け・標準・遠くの音向け・電話用・加工なし）を開く。電話用はエコー消し付き。設定で感度（声とみなす大きさ）と「マイクを試す」
 - `Listener.kt`：マイク。🎤 は WAV に書きつつ端末内の聞き取りへ渡す（区切りごとに onSegment）。全自動は 🎤 と同じスマホの聞き取り（自分の言語）を区切りの目印に使い（文字は区切りの目印と、その場の1行表示だけに使う。Android 14 以上は聞く言語への切り替えを頼む）、区切りごとに WAV を渡す。音の大きさでの区切りは予備

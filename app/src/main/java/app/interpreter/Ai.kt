@@ -56,7 +56,6 @@ object Ai {
     val COMPAT = linkedMapOf(
         "cerebras" to "https://api.cerebras.ai/v1",
         "mistral" to "https://api.mistral.ai/v1",
-        "github" to "https://models.github.ai/inference",
     )
 
     private fun cfBase(st: Settings) = "https://api.cloudflare.com/client/v4/accounts/${st.cfAccountId.trim()}/ai/v1"
@@ -291,7 +290,7 @@ Answer only with JSON: {"replies": [{"mine": "...", "theirs": "..."}]}
             run("OpenRouter", st.openRouterKey.isNotBlank()) { "無料のモデル ${OpenRouter.listFreeModels(st.openRouterKey).size} 個" },
             run("Cloudflare", st.cfToken.isNotBlank() && st.cfAccountId.isNotBlank()) { Cloudflare.verify(st.cfToken) },
         ) + COMPAT.map { (id, base) ->
-            val url = if (id == "github") "https://models.github.ai/catalog/models" else "$base/models"
+            val url = "$base/models"
             run(Settings.PROVIDER_LABELS[id] ?: id, st.key(id).isNotBlank()) { "モデル ${OpenAiCompat.listModels(url, st.key(id))} 個" }
         }).joinToString("\n")
     }
