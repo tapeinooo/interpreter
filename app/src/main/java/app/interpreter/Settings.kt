@@ -207,6 +207,21 @@ mistral:voxtral-mini-latest
 gemini:auto-lite
 """.trim()
 
+        /** キーを作る（サインアップする）ページ */
+        val SIGNUP = linkedMapOf(
+            "groq" to "https://console.groq.com/keys",
+            "gemini" to "https://aistudio.google.com/apikey",
+            "openrouter" to "https://openrouter.ai/keys",
+            "cloudflare" to "https://dash.cloudflare.com/profile/api-tokens",
+            "cerebras" to "https://cloud.cerebras.ai/",
+            "mistral" to "https://console.mistral.ai/api-keys",
+            "sambanova" to "https://cloud.sambanova.ai/apis",
+            "github" to "https://github.com/settings/personal-access-tokens",
+            "nvidia" to "https://build.nvidia.com/",
+            "huggingface" to "https://huggingface.co/settings/tokens",
+            "deepgram" to "https://console.deepgram.com/signup",
+        )
+
         /** 設定に出す名前 */
         val PROVIDER_LABELS = linkedMapOf(
             "cerebras" to "Cerebras",

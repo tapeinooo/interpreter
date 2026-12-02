@@ -483,7 +483,8 @@ private fun TrashTab() {
 // ── 最初の設定 ──
 
 @Composable
-private fun KeyField(label: String, initial: String, onChange: (String) -> Unit) {
+private fun KeyField(label: String, initial: String, signup: String? = null, onChange: (String) -> Unit) {
+    val ctx = LocalContext.current
     var v by remember { mutableStateOf(initial) }
     var show by remember { mutableStateOf(false) }
     OutlinedTextField(
@@ -500,6 +501,17 @@ private fun KeyField(label: String, initial: String, onChange: (String) -> Unit)
         },
         modifier = Modifier.fillMaxWidth(),
     )
+    // キーを作るページ（押すとブラウザで開く）
+    if (signup != null) {
+        Text(
+            "キーを作る：$signup",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.clickable {
+                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(signup)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            },
+        )
+    }
 }
 
 @Composable
@@ -512,11 +524,11 @@ private fun SetupTab() {
 
     Heading("AI のキー")
     Text("キーはこの端末の中だけに保存します。", style = MaterialTheme.typography.bodySmall)
-    KeyField("Groq（訳・聞き直し。いちばん速い）", st.groqKey) { st.groqKey = it }
-    KeyField("Gemini（訳の予備）", st.geminiKey) { st.geminiKey = it }
-    KeyField("OpenRouter（訳の予備）", st.openRouterKey) { st.openRouterKey = it }
-    KeyField("Cloudflare のアカウント ID（聞き直しの予備）", st.cfAccountId) { st.cfAccountId = it }
-    KeyField("Cloudflare の API トークン", st.cfToken) { st.cfToken = it }
+    KeyField("Groq（聞き取り・訳。いちばん速い）", st.groqKey, Settings.SIGNUP["groq"]) { st.groqKey = it }
+    KeyField("Gemini（訳・聞き取りの予備）", st.geminiKey, Settings.SIGNUP["gemini"]) { st.geminiKey = it }
+    KeyField("OpenRouter（訳の予備）", st.openRouterKey, Settings.SIGNUP["openrouter"]) { st.openRouterKey = it }
+    KeyField("Cloudflare のアカウント ID（聞き取り・訳の予備。ダッシュボードの右側に出る番号）", st.cfAccountId) { st.cfAccountId = it }
+    KeyField("Cloudflare の API トークン（Workers AI を使える権限）", st.cfToken, Settings.SIGNUP["cloudflare"]) { st.cfToken = it }
     Text("そのほか（あれば。無料の分があるもの）", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
     Settings.PROVIDER_LABELS.forEach { (id, label) ->
         val use = when (id) {
@@ -524,7 +536,7 @@ private fun SetupTab() {
             "mistral", "sambanova" -> "訳・聞き取り"
             else -> "訳"
         }
-        KeyField("$label（$use）", st.key(id)) { st.setKey(id, it) }
+        KeyField("$label（$use）", st.key(id), Settings.SIGNUP[id]) { st.setKey(id, it) }
     }
     OutlinedButton(enabled = !busy, onClick = {
         scope.launch {

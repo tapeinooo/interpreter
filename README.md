@@ -15,6 +15,24 @@
 2. 設定（⚙）→「最初の設定」で AI のキーを入れ、「つながるか確かめる」を押します。
 3. 同じ所の「日本語を準備」「英語を準備」で、ネットがなくても聞き取れるようにしておくと安心です。
 
+## AI のキーを作るページ
+
+キーはアプリの設定 →「最初の設定」に入れます（その下の「キーを作る」を押しても開けます）。
+
+| サービス | 使いどころ | キーを作るページ |
+|---|---|---|
+| Groq | 聞き取り・訳 | https://console.groq.com/keys |
+| Gemini（Google AI Studio） | 訳・聞き取りの予備 | https://aistudio.google.com/apikey |
+| OpenRouter | 訳の予備 | https://openrouter.ai/keys |
+| Cloudflare Workers AI | 聞き取り・訳の予備 | https://dash.cloudflare.com/profile/api-tokens （アカウント ID はダッシュボードに出る） |
+| Cerebras | 訳 | https://cloud.cerebras.ai/ |
+| Mistral | 訳・聞き取り | https://console.mistral.ai/api-keys |
+| SambaNova | 訳・聞き取り | https://cloud.sambanova.ai/apis |
+| GitHub Models | 訳 | https://github.com/settings/personal-access-tokens （Models を読む権限のトークン） |
+| NVIDIA | 訳 | https://build.nvidia.com/ |
+| Hugging Face | 訳 | https://huggingface.co/settings/tokens |
+| Deepgram | 聞き取り | https://console.deepgram.com/signup |
+
 ## 更新
 
 起動したときに新しい版があれば、画面の上に出ます。「更新する」を押すと入れ替わります。
