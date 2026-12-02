@@ -56,10 +56,7 @@ object Ai {
     val COMPAT = linkedMapOf(
         "cerebras" to "https://api.cerebras.ai/v1",
         "mistral" to "https://api.mistral.ai/v1",
-        "sambanova" to "https://api.sambanova.ai/v1",
         "github" to "https://models.github.ai/inference",
-        "nvidia" to "https://integrate.api.nvidia.com/v1",
-        "huggingface" to "https://router.huggingface.co/v1",
     )
 
     private fun cfBase(st: Settings) = "https://api.cloudflare.com/client/v4/accounts/${st.cfAccountId.trim()}/ai/v1"
@@ -266,7 +263,6 @@ Answer only with JSON: {"replies": [{"mine": "...", "theirs": "..."}]}
                     "groq" -> Groq.transcribe(st.groqKey, c.model, wav, code, "", 30_000)
                     "cloudflare" -> Cloudflare.transcribe(st.cfAccountId, st.cfToken, wav, code, "", 40_000)
                     "gemini" -> Gemini.transcribe(st.geminiKey, c.model, wav, code, 40_000)
-                    "deepgram" -> Deepgram.transcribe(st.key("deepgram"), c.model.ifBlank { "nova-3" }, wav, code, 30_000)
                     in COMPAT -> OpenAiCompat.transcribe(COMPAT.getValue(c.provider), st.key(c.provider), c.model, wav, code, 40_000)
                     else -> throw IllegalArgumentException("聞き取りに使えない AI: ${c.provider}")
                 }
@@ -297,8 +293,6 @@ Answer only with JSON: {"replies": [{"mine": "...", "theirs": "..."}]}
         ) + COMPAT.map { (id, base) ->
             val url = if (id == "github") "https://models.github.ai/catalog/models" else "$base/models"
             run(Settings.PROVIDER_LABELS[id] ?: id, st.key(id).isNotBlank()) { "モデル ${OpenAiCompat.listModels(url, st.key(id))} 個" }
-        } + listOf(
-            run("Deepgram", st.key("deepgram").isNotBlank()) { Deepgram.verify(st.key("deepgram")) },
-        )).joinToString("\n")
+        }).joinToString("\n")
     }
 }

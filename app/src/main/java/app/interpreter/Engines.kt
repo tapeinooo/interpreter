@@ -370,7 +370,7 @@ object OpenRouter {
 }
 
 /**
- * OpenAI と同じ形の API（Cerebras・Mistral・SambaNova・GitHub Models・NVIDIA・Hugging Face・Cloudflare など）。
+ * OpenAI と同じ形の API（Cerebras・Mistral・GitHub Models・Cloudflare）。
  * 答えを JSON にする指定は受け付けない所があるので送らない（指示文で JSON を頼み、読むときに取り出す）。
  */
 object OpenAiCompat {
@@ -422,27 +422,5 @@ object OpenAiCompat {
         val resp = Http.get(url, mapOf("Authorization" to "Bearer ${key.trim()}"))
         val t = resp.trim()
         return if (t.startsWith("[")) JSONArray(t).length() else (JSONObject(t).optJSONArray("data")?.length() ?: 0)
-    }
-}
-
-/** Deepgram（聞き取り。はじめに無料の分がある）。言語を当てることもできる */
-object Deepgram {
-    fun transcribe(key: String, model: String, wav: File, lang: String, timeoutMs: Int): Pair<String, String> {
-        val q = if (lang.isNotBlank()) "language=$lang" else "detect_language=true"
-        val resp = Http.post(
-            "https://api.deepgram.com/v1/listen?model=${URLEncoder.encode(model, "UTF-8")}&smart_format=true&$q",
-            mapOf("Authorization" to "Token ${key.trim()}"),
-            wav.readBytes(),
-            "audio/wav",
-            timeoutMs,
-        )
-        val ch = JSONObject(resp).optJSONObject("results")?.optJSONArray("channels")?.optJSONObject(0) ?: return "" to lang
-        val text = ch.optJSONArray("alternatives")?.optJSONObject(0)?.optString("transcript").orEmpty().trim()
-        return text to ch.optString("detected_language", lang)
-    }
-
-    fun verify(key: String): String {
-        val j = JSONObject(Http.get("https://api.deepgram.com/v1/projects", mapOf("Authorization" to "Token ${key.trim()}")))
-        return "プロジェクト ${j.optJSONArray("projects")?.length() ?: 0} 個"
     }
 }

@@ -19,6 +19,12 @@ class Settings(context: Context) {
         val chat = p.getString("chatModels", null)?.trim()
         if (chat == OLD_DEFAULT_CHAT || chat == PREV_DEFAULT_CHAT) p.edit().remove("chatModels").apply()
         if (p.getString("sttModels", null)?.trim() == OLD_DEFAULT_STT) p.edit().remove("sttModels").apply()
+        // クレジットカードが要る・無料の分が少ないサービスはやめた。順の中に残っていたら消す
+        for (k in listOf("chatModels", "sttModels")) {
+            val v = p.getString(k, null) ?: continue
+            val kept = v.lines().filter { line -> REMOVED.none { line.trim().startsWith("$it:") } }.joinToString("\n")
+            if (kept != v) p.edit().putString(k, kept).apply()
+        }
     }
 
     private fun str(key: String, def: String) = object : ReadWriteProperty<Any?, String> {
@@ -132,7 +138,7 @@ class Settings(context: Context) {
     var cfAccountId by str("cfAccountId", "")
     var cfToken by str("cfToken", "")
 
-    /** そのほかの AI のキー（Cerebras・Mistral・SambaNova・GitHub・NVIDIA・Hugging Face・Deepgram） */
+    /** そのほかの AI のキー（Cerebras・Mistral・GitHub） */
     fun key(provider: String): String = p.getString("key_$provider", "") ?: ""
     fun setKey(provider: String, v: String) = p.edit().putString("key_$provider", v.trim()).apply()
 
@@ -179,12 +185,9 @@ groq:openai/gpt-oss-120b
 gemini:auto-flash
 groq:moonshotai/kimi-k2-instruct
 mistral:mistral-small-latest
-sambanova:Meta-Llama-3.3-70B-Instruct
 github:openai/gpt-4.1-mini
 cerebras:llama-3.3-70b
 groq:llama-3.3-70b-versatile
-nvidia:meta/llama-3.3-70b-instruct
-huggingface:meta-llama/Llama-3.3-70B-Instruct
 cloudflare:@cf/meta/llama-3.3-70b-instruct-fp8-fast
 gemini:gemma-3-27b-it
 openrouter:meta-llama/llama-3.3-70b-instruct:free
@@ -201,11 +204,12 @@ cloudflare
 groq:whisper-large-v3-turbo
 groq:whisper-large-v3
 cloudflare
-sambanova:Whisper-Large-v3
-deepgram:nova-3
 mistral:voxtral-mini-latest
 gemini:auto-lite
 """.trim()
+
+        /** やめたサービス（クレジットカードが要る・無料の分が少ない・一度きりのお試し分だけ） */
+        val REMOVED = listOf("sambanova", "nvidia", "huggingface", "deepgram")
 
         /** キーを作る（サインアップする）ページ */
         val SIGNUP = linkedMapOf(
@@ -215,22 +219,14 @@ gemini:auto-lite
             "cloudflare" to "https://dash.cloudflare.com/profile/api-tokens",
             "cerebras" to "https://cloud.cerebras.ai/",
             "mistral" to "https://console.mistral.ai/api-keys",
-            "sambanova" to "https://cloud.sambanova.ai/apis",
             "github" to "https://github.com/settings/personal-access-tokens",
-            "nvidia" to "https://build.nvidia.com/",
-            "huggingface" to "https://huggingface.co/settings/tokens",
-            "deepgram" to "https://console.deepgram.com/signup",
         )
 
         /** 設定に出す名前 */
         val PROVIDER_LABELS = linkedMapOf(
             "cerebras" to "Cerebras",
             "mistral" to "Mistral",
-            "sambanova" to "SambaNova",
             "github" to "GitHub Models",
-            "nvidia" to "NVIDIA",
-            "huggingface" to "Hugging Face",
-            "deepgram" to "Deepgram",
         )
     }
 }

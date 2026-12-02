@@ -17,7 +17,7 @@
 
 ## AI のキーを作るページ
 
-キーはアプリの設定 →「最初の設定」に入れます（その下の「キーを作る」を押しても開けます）。
+どれも無料で、クレジットカードの登録なしで使えるものだけです。キーはアプリの設定 →「最初の設定」に入れます（その下の「キーを作る」を押しても開けます）。
 
 | サービス | 使いどころ | キーを作るページ |
 |---|---|---|
@@ -27,11 +27,7 @@
 | Cloudflare Workers AI | 聞き取り・訳の予備 | https://dash.cloudflare.com/profile/api-tokens （アカウント ID はダッシュボードに出る） |
 | Cerebras | 訳 | https://cloud.cerebras.ai/ |
 | Mistral | 訳・聞き取り | https://console.mistral.ai/api-keys |
-| SambaNova | 訳・聞き取り | https://cloud.sambanova.ai/apis |
 | GitHub Models | 訳 | https://github.com/settings/personal-access-tokens （Models を読む権限のトークン） |
-| NVIDIA | 訳 | https://build.nvidia.com/ |
-| Hugging Face | 訳 | https://huggingface.co/settings/tokens |
-| Deepgram | 聞き取り | https://console.deepgram.com/signup |
 
 ## 更新
 
@@ -44,7 +40,7 @@
 - **Gemini**：訳（いちばん先に使う）と、聞き取りの予備。
 - **OpenRouter**：訳の予備。
 - **Cloudflare Workers AI**：聞き取りと訳の予備。
-- **そのほか（キーを入れたときだけ）**：Cerebras・Mistral・SambaNova・GitHub Models・NVIDIA・Hugging Face（訳）、SambaNova・Mistral・Deepgram・Gemini（聞き取り）。
+- **そのほか（キーを入れたときだけ）**：Cerebras・Mistral・GitHub Models（訳）、Mistral・Gemini（聞き取り）。
 - **GitHub**：新しい版があるかの確認と、ダウンロード。
 
 送るのは、話した声（聞き直しをするとき）と、会話の文字だけです。キーは端末の中だけに保存します。
