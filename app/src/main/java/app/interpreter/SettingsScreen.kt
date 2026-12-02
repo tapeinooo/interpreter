@@ -415,7 +415,7 @@ private fun ModelsTab() {
     val ctx = LocalContext.current
     val st = remember { Settings(ctx) }
     Text(
-        "上から順に使います。制限にかかったら次へ。遅いもの（いつも 6 秒以上）は自動で後ろに回します。\n1行に「groq:モデル名」「gemini:モデル名」「openrouter:モデル名」。「gemini:auto-lite」「gemini:auto-flash」は、使える新しいモデルを自動で選びます。\nGroq の無料枠は、12/14 からモデルごとに 1 日 100 回・1 分 10 回、Whisper の音声は 1 日 2 時間までです。",
+        "上から順に使います。制限にかかったら次へ。遅いもの（いつも 6 秒以上）は自動で後ろに回します。\n1行に「groq:モデル名」のように書きます（gemini・openrouter・cerebras・mistral・sambanova・github・nvidia・huggingface・cloudflare）。キーを入れていないものは飛ばします。「gemini:auto-lite」「gemini:auto-flash」は、使える新しいモデルを自動で選びます。\nGroq の無料枠は、12/14 からモデルごとに 1 日 100 回・1 分 10 回、Whisper の音声は 1 日 2 時間までです。",
         style = MaterialTheme.typography.bodySmall,
     )
     var chat by remember { mutableStateOf(st.chatModels) }
@@ -426,7 +426,7 @@ private fun ModelsTab() {
 
     var stt by remember { mutableStateOf(st.sttModels) }
     Heading("聞き直し")
-    Text("「groq:モデル名」か「cloudflare」", style = MaterialTheme.typography.bodySmall)
+    Text("「groq:モデル名」「cloudflare」「gemini:auto-lite」「sambanova:モデル名」「mistral:モデル名」「deepgram:モデル名」", style = MaterialTheme.typography.bodySmall)
     OutlinedTextField(stt, { stt = it; st.sttModels = it }, modifier = Modifier.fillMaxWidth(), minLines = 3)
     Speeds(st.sttModels)
     TextButton(onClick = { stt = Settings.DEFAULT_STT; st.sttModels = stt }) { Text("はじめの順に戻す") }
@@ -517,6 +517,15 @@ private fun SetupTab() {
     KeyField("OpenRouter（訳の予備）", st.openRouterKey) { st.openRouterKey = it }
     KeyField("Cloudflare のアカウント ID（聞き直しの予備）", st.cfAccountId) { st.cfAccountId = it }
     KeyField("Cloudflare の API トークン", st.cfToken) { st.cfToken = it }
+    Text("そのほか（あれば。無料の分があるもの）", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+    Settings.PROVIDER_LABELS.forEach { (id, label) ->
+        val use = when (id) {
+            "deepgram" -> "聞き取り"
+            "mistral", "sambanova" -> "訳・聞き取り"
+            else -> "訳"
+        }
+        KeyField("$label（$use）", st.key(id)) { st.setKey(id, it) }
+    }
     OutlinedButton(enabled = !busy, onClick = {
         scope.launch {
             busy = true

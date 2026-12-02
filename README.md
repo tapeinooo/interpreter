@@ -23,8 +23,10 @@
 ## 通信の使い道
 
 - **Groq**：話し終わったあとの聞き直し（Whisper）と、訳・返事の案。
-- **Gemini・OpenRouter**：Groq が制限にかかったときの、訳・返事の案の予備。
-- **Cloudflare Workers AI**：聞き直しの予備。
+- **Gemini**：訳（いちばん先に使う）と、聞き取りの予備。
+- **OpenRouter**：訳の予備。
+- **Cloudflare Workers AI**：聞き取りと訳の予備。
+- **そのほか（キーを入れたときだけ）**：Cerebras・Mistral・SambaNova・GitHub Models・NVIDIA・Hugging Face（訳）、SambaNova・Mistral・Deepgram・Gemini（聞き取り）。
 - **GitHub**：新しい版があるかの確認と、ダウンロード。
 
 送るのは、話した声（聞き直しをするとき）と、会話の文字だけです。キーは端末の中だけに保存します。

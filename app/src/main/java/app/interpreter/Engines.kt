@@ -266,6 +266,24 @@ object Gemini {
         }
     }
 
+    /** 声を文字にする（Gemini は音声も聞ける）。文字と言語のコードを返す */
+    fun transcribe(key: String, model: String, wav: File, lang: String, timeoutMs: Int): Pair<String, String> {
+        val ask = if (lang.isNotBlank()) {
+            "Transcribe this audio exactly as spoken (language code: $lang). Do not translate. If there is no speech, return an empty text. Answer only with JSON: {\"text\": \"...\", \"language\": \"$lang\"}"
+        } else {
+            "Transcribe this audio exactly as spoken, in its original language. Do not translate. If there is no speech, return an empty text. Answer only with JSON: {\"text\": \"...\", \"language\": \"<ISO 639-1 code>\"}"
+        }
+        val parts = JSONArray()
+            .put(JSONObject().put("text", ask))
+            .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "audio/wav").put("data", Base64.encodeToString(wav.readBytes(), Base64.NO_WRAP))))
+        val out = generate(key, model, null, parts, json = true, fast = true, timeoutMs = timeoutMs)
+        val a = out.indexOf('{')
+        val b = out.lastIndexOf('}')
+        if (a < 0 || b <= a) return out.trim() to lang
+        val j = JSONObject(out.substring(a, b + 1))
+        return j.optString("text").trim() to j.optString("language", lang)
+    }
+
     fun text(key: String, model: String, system: String, user: String, fast: Boolean, timeoutMs: Int): String =
         generate(key, model, system, JSONArray().put(JSONObject().put("text", user)), json = true, fast = fast, timeoutMs = timeoutMs)
 
@@ -348,5 +366,83 @@ object OpenRouter {
         return (0 until arr.length()).map { arr.getJSONObject(it) }
             .filter { it.optString("id").endsWith(":free") && it.optInt("context_length", 0) >= 16_000 }
             .map { it.optString("id") }
+    }
+}
+
+/**
+ * OpenAI と同じ形の API（Cerebras・Mistral・SambaNova・GitHub Models・NVIDIA・Hugging Face・Cloudflare など）。
+ * 答えを JSON にする指定は受け付けない所があるので送らない（指示文で JSON を頼み、読むときに取り出す）。
+ */
+object OpenAiCompat {
+    fun chat(base: String, key: String, model: String, system: String, user: String, timeoutMs: Int): String {
+        val body = JSONObject().apply {
+            put("model", model)
+            put("temperature", 0.2)
+            put("messages", JSONArray().apply {
+                put(JSONObject().put("role", "system").put("content", system))
+                put(JSONObject().put("role", "user").put("content", user))
+            })
+        }
+        val resp = Http.post(
+            "$base/chat/completions",
+            mapOf("Authorization" to "Bearer ${key.trim()}"),
+            body.toString().toByteArray(),
+            "application/json",
+            timeoutMs,
+        )
+        val j = JSONObject(resp)
+        j.optJSONObject("error")?.let { throw HttpError(it.optInt("code", 500), it.optString("message").take(200)) }
+        return j.getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content")
+    }
+
+    /** 文字と、聞き取った言語（返してくれれば）を返す */
+    fun transcribe(base: String, key: String, model: String, wav: File, lang: String, timeoutMs: Int): Pair<String, String> {
+        val boundary = "----interpreter${System.nanoTime()}"
+        val out = ByteArrayOutputStream()
+        fun field(name: String, value: String) {
+            out.write("--$boundary\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n".toByteArray())
+        }
+        field("model", model)
+        if (lang.isNotBlank()) field("language", lang)
+        out.write("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"${wav.name}\"\r\nContent-Type: audio/wav\r\n\r\n".toByteArray())
+        out.write(wav.readBytes())
+        out.write("\r\n--$boundary--\r\n".toByteArray())
+        val resp = Http.post(
+            "$base/audio/transcriptions",
+            mapOf("Authorization" to "Bearer ${key.trim()}"),
+            out.toByteArray(),
+            "multipart/form-data; boundary=$boundary",
+            timeoutMs,
+        )
+        val j = JSONObject(resp)
+        return j.optString("text").trim() to j.optString("language", lang)
+    }
+
+    fun listModels(url: String, key: String): Int {
+        val resp = Http.get(url, mapOf("Authorization" to "Bearer ${key.trim()}"))
+        val t = resp.trim()
+        return if (t.startsWith("[")) JSONArray(t).length() else (JSONObject(t).optJSONArray("data")?.length() ?: 0)
+    }
+}
+
+/** Deepgram（聞き取り。はじめに無料の分がある）。言語を当てることもできる */
+object Deepgram {
+    fun transcribe(key: String, model: String, wav: File, lang: String, timeoutMs: Int): Pair<String, String> {
+        val q = if (lang.isNotBlank()) "language=$lang" else "detect_language=true"
+        val resp = Http.post(
+            "https://api.deepgram.com/v1/listen?model=${URLEncoder.encode(model, "UTF-8")}&smart_format=true&$q",
+            mapOf("Authorization" to "Token ${key.trim()}"),
+            wav.readBytes(),
+            "audio/wav",
+            timeoutMs,
+        )
+        val ch = JSONObject(resp).optJSONObject("results")?.optJSONArray("channels")?.optJSONObject(0) ?: return "" to lang
+        val text = ch.optJSONArray("alternatives")?.optJSONObject(0)?.optString("transcript").orEmpty().trim()
+        return text to ch.optString("detected_language", lang)
+    }
+
+    fun verify(key: String): String {
+        val j = JSONObject(Http.get("https://api.deepgram.com/v1/projects", mapOf("Authorization" to "Token ${key.trim()}")))
+        return "プロジェクト ${j.optJSONArray("projects")?.length() ?: 0} 個"
     }
 }

@@ -16,7 +16,9 @@ class Settings(context: Context) {
 
     init {
         // 訳の順をはじめのまま使っていたら、新しいはじめの順に入れ替える（自分で並べ替えていたら触らない）
-        if (p.getString("chatModels", null)?.trim() == OLD_DEFAULT_CHAT) p.edit().remove("chatModels").apply()
+        val chat = p.getString("chatModels", null)?.trim()
+        if (chat == OLD_DEFAULT_CHAT || chat == PREV_DEFAULT_CHAT) p.edit().remove("chatModels").apply()
+        if (p.getString("sttModels", null)?.trim() == OLD_DEFAULT_STT) p.edit().remove("sttModels").apply()
     }
 
     private fun str(key: String, def: String) = object : ReadWriteProperty<Any?, String> {
@@ -130,6 +132,10 @@ class Settings(context: Context) {
     var cfAccountId by str("cfAccountId", "")
     var cfToken by str("cfToken", "")
 
+    /** そのほかの AI のキー（Cerebras・Mistral・SambaNova・GitHub・NVIDIA・Hugging Face・Deepgram） */
+    fun key(provider: String): String = p.getString("key_$provider", "") ?: ""
+    fun setKey(provider: String, v: String) = p.edit().putString("key_$provider", v.trim()).apply()
+
     /** 訳と回答案に使うモデルの順番（1行に「groq:モデル名」「gemini:モデル名」「openrouter:モデル名」） */
     var chatModels by str("chatModels", DEFAULT_CHAT)
     /** 聞き直しに使うモデルの順番（「groq:モデル名」か「cloudflare」） */
@@ -151,7 +157,8 @@ openrouter:meta-llama/llama-3.3-70b-instruct:free
          * gemini:auto-lite・auto-flash は、その日に使える新しい Flash-Lite・Flash を自動で選ぶ。
          * Gemma（1 日の回数がとても多い）は、いちばんの予備。
          */
-        val DEFAULT_CHAT = """
+        /** 一つ前のはじめの順（これのままなら新しい順に入れ替える） */
+        val PREV_DEFAULT_CHAT = """
 gemini:auto-lite
 gemini:auto-flash
 groq:openai/gpt-oss-120b
@@ -161,10 +168,54 @@ gemini:gemma-3-27b-it
 openrouter:meta-llama/llama-3.3-70b-instruct:free
 """.trim()
 
-        val DEFAULT_STT = """
+        /**
+         * 訳の順：無料枠の多いもの・速いものを先に。キーを入れていないものは飛ばす。
+         * gemini:auto-lite・auto-flash は、その日に使える新しい Flash-Lite・Flash を自動で選ぶ。
+         */
+        val DEFAULT_CHAT = """
+gemini:auto-lite
+cerebras:gpt-oss-120b
+groq:openai/gpt-oss-120b
+gemini:auto-flash
+groq:moonshotai/kimi-k2-instruct
+mistral:mistral-small-latest
+sambanova:Meta-Llama-3.3-70B-Instruct
+github:openai/gpt-4.1-mini
+cerebras:llama-3.3-70b
+groq:llama-3.3-70b-versatile
+nvidia:meta/llama-3.3-70b-instruct
+huggingface:meta-llama/Llama-3.3-70B-Instruct
+cloudflare:@cf/meta/llama-3.3-70b-instruct-fp8-fast
+gemini:gemma-3-27b-it
+openrouter:meta-llama/llama-3.3-70b-instruct:free
+""".trim()
+
+        val OLD_DEFAULT_STT = """
 groq:whisper-large-v3-turbo
 groq:whisper-large-v3
 cloudflare
 """.trim()
+
+        /** 聞き取りの順（全自動の文字起こし・🎤 の聞き直し）。キーを入れていないものは飛ばす */
+        val DEFAULT_STT = """
+groq:whisper-large-v3-turbo
+groq:whisper-large-v3
+cloudflare
+sambanova:Whisper-Large-v3
+deepgram:nova-3
+mistral:voxtral-mini-latest
+gemini:auto-lite
+""".trim()
+
+        /** 設定に出す名前 */
+        val PROVIDER_LABELS = linkedMapOf(
+            "cerebras" to "Cerebras",
+            "mistral" to "Mistral",
+            "sambanova" to "SambaNova",
+            "github" to "GitHub Models",
+            "nvidia" to "NVIDIA",
+            "huggingface" to "Hugging Face",
+            "deepgram" to "Deepgram",
+        )
     }
 }

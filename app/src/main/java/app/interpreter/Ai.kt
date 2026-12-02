@@ -52,12 +52,24 @@ object Ai {
         return fast + slow
     }
 
+    /** OpenAI と同じ形の API の入り口（キーは設定の「最初の設定」で、それぞれ入れる） */
+    val COMPAT = linkedMapOf(
+        "cerebras" to "https://api.cerebras.ai/v1",
+        "mistral" to "https://api.mistral.ai/v1",
+        "sambanova" to "https://api.sambanova.ai/v1",
+        "github" to "https://models.github.ai/inference",
+        "nvidia" to "https://integrate.api.nvidia.com/v1",
+        "huggingface" to "https://router.huggingface.co/v1",
+    )
+
+    private fun cfBase(st: Settings) = "https://api.cloudflare.com/client/v4/accounts/${st.cfAccountId.trim()}/ai/v1"
+
     private fun hasKey(st: Settings, c: Cand) = when (c.provider) {
         "groq" -> st.groqKey.isNotBlank()
         "gemini" -> st.geminiKey.isNotBlank()
         "openrouter" -> st.openRouterKey.isNotBlank()
         "cloudflare" -> st.cfAccountId.isNotBlank() && st.cfToken.isNotBlank()
-        else -> false
+        else -> st.key(c.provider).isNotBlank()
     }
 
     /** 順に試す。全部だめなら、それぞれの理由をまとめて投げる */
@@ -163,6 +175,8 @@ object Ai {
         "groq" -> Groq.chat(st.groqKey, c.model, system, user, fast = true, timeoutMs = 30_000)
         "gemini" -> Gemini.text(st.geminiKey, c.model, system, user, fast = true, timeoutMs = 30_000)
         "openrouter" -> OpenRouter.chat(st.openRouterKey, c.model, system, user, timeoutMs = 40_000)
+        "cloudflare" -> OpenAiCompat.chat(cfBase(st), st.cfToken, c.model, system, user, 40_000)
+        in COMPAT -> OpenAiCompat.chat(COMPAT.getValue(c.provider), st.key(c.provider), c.model, system, user, 40_000)
         else -> throw IllegalArgumentException("知らない AI: ${c.provider}")
     }
 
@@ -251,7 +265,10 @@ Answer only with JSON: {"replies": [{"mine": "...", "theirs": "..."}]}
                 when (c.provider) {
                     "groq" -> Groq.transcribe(st.groqKey, c.model, wav, code, "", 30_000)
                     "cloudflare" -> Cloudflare.transcribe(st.cfAccountId, st.cfToken, wav, code, "", 40_000)
-                    else -> throw IllegalArgumentException("聞き直しに使えない AI: ${c.provider}")
+                    "gemini" -> Gemini.transcribe(st.geminiKey, c.model, wav, code, 40_000)
+                    "deepgram" -> Deepgram.transcribe(st.key("deepgram"), c.model.ifBlank { "nova-3" }, wav, code, 30_000)
+                    in COMPAT -> OpenAiCompat.transcribe(COMPAT.getValue(c.provider), st.key(c.provider), c.model, wav, code, 40_000)
+                    else -> throw IllegalArgumentException("聞き取りに使えない AI: ${c.provider}")
                 }
             }.first
         } finally {
@@ -272,11 +289,16 @@ Answer only with JSON: {"replies": [{"mine": "...", "theirs": "..."}]}
             } catch (e: Exception) {
                 "・$name：だめ（${e.message?.take(100)}）"
             }
-        return listOf(
+        return (listOf(
             run("Groq", st.groqKey.isNotBlank()) { "モデル ${Groq.listModels(st.groqKey).size} 個" },
             run("Gemini", st.geminiKey.isNotBlank()) { "モデル ${Gemini.listModels(st.geminiKey).size} 個" },
             run("OpenRouter", st.openRouterKey.isNotBlank()) { "無料のモデル ${OpenRouter.listFreeModels(st.openRouterKey).size} 個" },
             run("Cloudflare", st.cfToken.isNotBlank() && st.cfAccountId.isNotBlank()) { Cloudflare.verify(st.cfToken) },
-        ).joinToString("\n")
+        ) + COMPAT.map { (id, base) ->
+            val url = if (id == "github") "https://models.github.ai/catalog/models" else "$base/models"
+            run(Settings.PROVIDER_LABELS[id] ?: id, st.key(id).isNotBlank()) { "モデル ${OpenAiCompat.listModels(url, st.key(id))} 個" }
+        } + listOf(
+            run("Deepgram", st.key("deepgram").isNotBlank()) { Deepgram.verify(st.key("deepgram")) },
+        )).joinToString("\n")
     }
 }
