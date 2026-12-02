@@ -103,6 +103,11 @@ object Talk {
         }
     }
 
+    /** 話している間の訳は、この間をあけて間引く */
+    private const val SEG_GAP_MS = 3_000L
+    private val segAt = mutableMapOf<Long, Long>()
+    private val segPending = mutableSetOf<Long>()
+
     /** 発言ごとに、最後に訳した元の文（同じなら訳し直さない） */
     private val segDone = mutableMapOf<Long, String>()
 
@@ -120,12 +125,19 @@ object Talk {
         // その場の文字は、確定した分を発言に移したので空にする
         setLive(null, "")
         val st = Settings(ctx)
+        // 訳は間引く：前に訳してから SEG_GAP_MS たつまで待ち、その間に来た区切りはまとめて訳す（無料枠の節約）
+        if (segPending.contains(id)) return
+        segPending += id
+        val wait = (segAt[id] ?: 0L) + SEG_GAP_MS - System.currentTimeMillis()
         scope.launch {
+            if (wait > 0) kotlinx.coroutines.delay(wait)
+            segPending -= id
             segLock.withLock {
                 if (id in finalized) return@withLock
                 val cur = Store.get(id) ?: return@withLock
                 val src = cur.source
                 if (src.isBlank() || segDone[id] == src) return@withLock
+                segAt[id] = System.currentTimeMillis()
                 val before = Store.turns.value.takeWhile { it.id != id }.filter { !it.busy }
                 val tr = try {
                     withContext(Dispatchers.IO) { Ai.translate(ctx, st, src, from, to, before) }

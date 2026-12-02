@@ -58,8 +58,75 @@ object Ai {
     }
 
     /** 順に試す。全部だめなら、それぞれの理由をまとめて投げる */
+    // ── Gemini のモデルを自動で選ぶ（auto-lite・auto-flash） ──
+
+    private const val MODELS_MS = 24 * 3600_000L
+
+    /** 使える Gemini のモデルの一覧（1 日に 1 回取り直す） */
+    private fun geminiModels(ctx: Context, st: Settings, fetch: Boolean): List<String> {
+        val p = ctx.getSharedPreferences("gemini_models", Context.MODE_PRIVATE)
+        val cached = p.getString("list", "").orEmpty().split(",").filter { it.isNotBlank() }
+        if (!fetch || (cached.isNotEmpty() && System.currentTimeMillis() - p.getLong("at", 0) < MODELS_MS)) return cached
+        return try {
+            Gemini.listModels(st.geminiKey).also {
+                p.edit().putString("list", it.joinToString(",")).putLong("at", System.currentTimeMillis()).apply()
+            }
+        } catch (e: Exception) {
+            cached
+        }
+    }
+
+    /** auto-lite → いちばん新しい Flash-Lite、auto-flash → いちばん新しい Flash（試しの版は後回し） */
+    private fun resolve(ctx: Context, st: Settings, c: Cand, fetch: Boolean = true): Cand {
+        if (c.provider != "gemini" || !c.model.startsWith("auto")) return c
+        val lite = c.model == "auto-lite"
+        val best = geminiModels(ctx, st, fetch)
+            .filter { n ->
+                val m = n.lowercase()
+                m.startsWith("gemini-") && (if (lite) m.contains("flash-lite") else m.contains("flash") && !m.contains("lite")) &&
+                    listOf("tts", "image", "live", "audio", "embedding", "thinking").none { m.contains(it) }
+            }
+            .maxByOrNull { n ->
+                val v = Regex("^gemini-(\\d+(?:\\.\\d+)?)").find(n)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
+                v - (if (n.contains("preview") || n.contains("exp")) 0.5 else 0.0)
+            }
+        return Cand("gemini", best ?: if (lite) "gemini-2.5-flash-lite" else "gemini-2.5-flash")
+    }
+
+    // ── 使った回数（今日の分） ──
+
+    private fun usage(ctx: Context) = ctx.getSharedPreferences("usage", Context.MODE_PRIVATE)
+    private fun today() = java.time.LocalDate.now().toString()
+
+    private fun recordUse(ctx: Context, c: Cand, audioSec: Double = 0.0) {
+        val p = usage(ctx)
+        val d = today()
+        val e = p.edit()
+        if (p.getString("day", "") != d) {
+            e.clear().putString("day", d)
+        }
+        val n = if (p.getString("day", "") == d) p.getInt("n|${c.key}", 0) else 0
+        val a = if (p.getString("day", "") == d) p.getFloat("a|${c.key}", 0f) else 0f
+        e.putInt("n|${c.key}", n + 1).putFloat("a|${c.key}", a + audioSec.toFloat())
+        Http.lastRemaining.get()?.let { e.putInt("r|${c.key}", it) }
+        e.apply()
+    }
+
+    /** 設定に出す：今日使った回数（あと何回か分かれば、それも）と、聞いた音声の長さ */
+    fun usageText(ctx: Context, st: Settings, c: Cand): String {
+        val p = usage(ctx)
+        val key = resolve(ctx, st, c, fetch = false).key
+        if (p.getString("day", "") != today()) return ""
+        val n = p.getInt("n|$key", 0)
+        if (n == 0) return ""
+        val r = if (p.contains("r|$key")) "・あと ${p.getInt("r|$key", 0)} 回" else ""
+        val a = p.getFloat("a|$key", 0f)
+        val audio = if (a > 0f) "・音声 ${"%.0f".format(a / 60)} 分" else ""
+        return "今日 $n 回$r$audio"
+    }
+
     private fun <T> firstOk(ctx: Context, st: Settings, list: List<Cand>, call: (Cand) -> T): Pair<T, Cand> {
-        val usable = ordered(ctx, list.filter { hasKey(st, it) })
+        val usable = ordered(ctx, list.filter { hasKey(st, it) }.map { resolve(ctx, st, it) }.distinct())
         if (usable.isEmpty()) throw NoKey()
         val errors = mutableListOf<String>()
         for (c in usable) {
@@ -69,8 +136,10 @@ object Ai {
             }
             val t0 = System.currentTimeMillis()
             try {
+                Http.lastRemaining.remove()
                 val r = call(c)
                 recordMs(ctx, c, System.currentTimeMillis() - t0)
+                recordUse(ctx, c, audioSec.get() ?: 0.0)
                 return r to c
             } catch (e: RateLimited) {
                 Cooldown.set(c.key, e.waitMs, e.message ?: "")
@@ -168,14 +237,22 @@ Answer only with JSON: {"replies": [{"mine": "...", "theirs": "..."}]}
      * 録った声を Whisper で文字にする。lang が null なら言語も当てる（全自動のとき）。
      * 返すのは（文字, 言語のコード）。言語が分からなければコードは ""
      */
+    /** 聞き直しで送る音声の長さ（使った量の記録用。Groq は 1 回 10 秒から数える） */
+    private val audioSec = ThreadLocal<Double?>()
+
     fun transcribe(ctx: Context, st: Settings, wav: File, lang: Lang?): Pair<String, String> {
-        val (out, _) = firstOk(ctx, st, Cand.parse(st.sttModels)) { c ->
-            val code = lang?.code ?: ""
-            when (c.provider) {
-                "groq" -> Groq.transcribe(st.groqKey, c.model, wav, code, "", 30_000)
-                "cloudflare" -> Cloudflare.transcribe(st.cfAccountId, st.cfToken, wav, code, "", 40_000)
-                else -> throw IllegalArgumentException("聞き直しに使えない AI: ${c.provider}")
-            }
+        audioSec.set(maxOf(10.0, (wav.length() - 44) / 2.0 / SAMPLE_RATE))
+        val out = try {
+            firstOk(ctx, st, Cand.parse(st.sttModels)) { c ->
+                val code = lang?.code ?: ""
+                when (c.provider) {
+                    "groq" -> Groq.transcribe(st.groqKey, c.model, wav, code, "", 30_000)
+                    "cloudflare" -> Cloudflare.transcribe(st.cfAccountId, st.cfToken, wav, code, "", 40_000)
+                    else -> throw IllegalArgumentException("聞き直しに使えない AI: ${c.provider}")
+                }
+            }.first
+        } finally {
+            audioSec.remove()
         }
         val (text, detected) = out
         return text to (lang?.code ?: Langs.find(detected, text))

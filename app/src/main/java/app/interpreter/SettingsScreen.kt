@@ -166,7 +166,7 @@ private fun CommonTab() {
         whileSpeaking,
     ) { whileSpeaking = it; st.listenWhileSpeaking = it }
     var relisten by remember { mutableStateOf(st.relisten) }
-    Toggle("ネットがあれば聞き直す", "話し終わったあと Whisper（Groq）で聞き直して、より正確にします", relisten) { relisten = it; st.relisten = it }
+    Toggle("ネットがあれば聞き直す", "話し終わったあと Whisper（Groq）で聞き直して、より正確にします。Groq の無料枠（1 日 100 回）を使うので、全自動のために OFF にしておくのがおすすめ", relisten) { relisten = it; st.relisten = it }
 
     HorizontalDivider()
     Heading("全自動（Auto）で聞く言語")
@@ -415,7 +415,7 @@ private fun ModelsTab() {
     val ctx = LocalContext.current
     val st = remember { Settings(ctx) }
     Text(
-        "上から順に使います。制限にかかったら次へ。遅いもの（いつも 6 秒以上）は自動で後ろに回します。\n1行に「groq:モデル名」「gemini:モデル名」「openrouter:モデル名」。",
+        "上から順に使います。制限にかかったら次へ。遅いもの（いつも 6 秒以上）は自動で後ろに回します。\n1行に「groq:モデル名」「gemini:モデル名」「openrouter:モデル名」。「gemini:auto-lite」「gemini:auto-flash」は、使える新しいモデルを自動で選びます。\nGroq の無料枠は、12/14 からモデルごとに 1 日 100 回・1 分 10 回、Whisper の音声は 1 日 2 時間までです。",
         style = MaterialTheme.typography.bodySmall,
     )
     var chat by remember { mutableStateOf(st.chatModels) }
@@ -437,10 +437,13 @@ private fun ModelsTab() {
 @Composable
 private fun Speeds(lines: String) {
     val ctx = LocalContext.current
+    val st = remember { Settings(ctx) }
     val text = Cand.parse(lines).joinToString("\n") { c ->
         val ms = Ai.avgMs(ctx, c)
         val rest = Cooldown.remainingMs(c.key)
+        val used = Ai.usageText(ctx, st, c)
         "・${c.key}：" + (if (ms != null) "%.1f 秒".format(ms / 1000.0) else "まだ使っていない") +
+            (if (used.isNotEmpty()) "・$used" else "") +
             (if (rest > 0) "（休み中 あと${rest / 60_000 + 1}分）" else "")
     }
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)

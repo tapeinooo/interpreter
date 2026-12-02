@@ -14,6 +14,11 @@ enum class ReplyStyle(val label: String, val ask: String) {
 class Settings(context: Context) {
     private val p = context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
+    init {
+        // 訳の順をはじめのまま使っていたら、新しいはじめの順に入れ替える（自分で並べ替えていたら触らない）
+        if (p.getString("chatModels", null)?.trim() == OLD_DEFAULT_CHAT) p.edit().remove("chatModels").apply()
+    }
+
     private fun str(key: String, def: String) = object : ReadWriteProperty<Any?, String> {
         override fun getValue(thisRef: Any?, property: KProperty<*>): String = p.getString(key, def) ?: def
         override fun setValue(thisRef: Any?, property: KProperty<*>, value: String) {
@@ -109,7 +114,7 @@ class Settings(context: Context) {
     /** 話し終わったら自動で止める */
     var autoStop by bool("autoStop", true)
     /** ネットがあれば、話し終わったあと Whisper で聞き直す */
-    var relisten by bool("relisten", true)
+    var relisten by bool("relisten", false)
 
     // ── 回答案 ──
     /** 相手の吹き出しに 💡（返事の案）を出す。ふだんは出さない */
@@ -131,12 +136,28 @@ class Settings(context: Context) {
     var sttModels by str("sttModels", DEFAULT_STT)
 
     companion object {
-        val DEFAULT_CHAT = """
+        /** 前のはじめの順（これのままなら新しい順に入れ替える） */
+        val OLD_DEFAULT_CHAT = """
 groq:openai/gpt-oss-120b
 groq:moonshotai/kimi-k2-instruct
 groq:llama-3.3-70b-versatile
 gemini:gemini-2.5-flash-lite
 gemini:gemini-2.5-flash
+openrouter:meta-llama/llama-3.3-70b-instruct:free
+""".trim()
+
+        /**
+         * 訳の順：Groq の無料枠が 1 日 100 回（モデルごと）に減るので、Gemini を先に。
+         * gemini:auto-lite・auto-flash は、その日に使える新しい Flash-Lite・Flash を自動で選ぶ。
+         * Gemma（1 日の回数がとても多い）は、いちばんの予備。
+         */
+        val DEFAULT_CHAT = """
+gemini:auto-lite
+gemini:auto-flash
+groq:openai/gpt-oss-120b
+groq:moonshotai/kimi-k2-instruct
+groq:llama-3.3-70b-versatile
+gemini:gemma-3-27b-it
 openrouter:meta-llama/llama-3.3-70b-instruct:free
 """.trim()
 
