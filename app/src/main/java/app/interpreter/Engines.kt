@@ -370,7 +370,7 @@ object OpenRouter {
 }
 
 /**
- * OpenAI と同じ形の API（Cerebras・Mistral・Cloudflare）。
+ * OpenAI と同じ形の API（いまは Cloudflare の訳）。
  * 答えを JSON にする指定は受け付けない所があるので送らない（指示文で JSON を頼み、読むときに取り出す）。
  */
 object OpenAiCompat {

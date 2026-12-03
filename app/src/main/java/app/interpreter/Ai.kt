@@ -53,9 +53,7 @@ object Ai {
     }
 
     /** OpenAI と同じ形の API の入り口（キーは設定の「最初の設定」で、それぞれ入れる） */
-    val COMPAT = linkedMapOf(
-        "cerebras" to "https://api.cerebras.ai/v1",
-        "mistral" to "https://api.mistral.ai/v1",
+    val COMPAT = linkedMapOf<String, String>(
     )
 
     private fun cfBase(st: Settings) = "https://api.cloudflare.com/client/v4/accounts/${st.cfAccountId.trim()}/ai/v1"

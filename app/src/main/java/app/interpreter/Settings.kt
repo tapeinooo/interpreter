@@ -138,7 +138,7 @@ class Settings(context: Context) {
     var cfAccountId by str("cfAccountId", "")
     var cfToken by str("cfToken", "")
 
-    /** そのほかの AI のキー（Cerebras・Mistral） */
+    /** そのほかの AI のキー（いまは使っていない。足すときのため） */
     fun key(provider: String): String = p.getString("key_$provider", "") ?: ""
     fun setKey(provider: String, v: String) = p.edit().putString("key_$provider", v.trim()).apply()
 
@@ -180,12 +180,9 @@ openrouter:meta-llama/llama-3.3-70b-instruct:free
          */
         val DEFAULT_CHAT = """
 gemini:auto-lite
-cerebras:gpt-oss-120b
 groq:openai/gpt-oss-120b
 gemini:auto-flash
 groq:moonshotai/kimi-k2-instruct
-mistral:mistral-small-latest
-cerebras:llama-3.3-70b
 groq:llama-3.3-70b-versatile
 cloudflare:@cf/meta/llama-3.3-70b-instruct-fp8-fast
 gemini:gemma-3-27b-it
@@ -203,12 +200,11 @@ cloudflare
 groq:whisper-large-v3-turbo
 groq:whisper-large-v3
 cloudflare
-mistral:voxtral-mini-latest
 gemini:auto-lite
 """.trim()
 
-        /** やめたサービス（クレジットカードが要る・無料の分が少ない・一度きりのお試し分だけ・終わった＝GitHub Models は 2026/7/30 に終了） */
-        val REMOVED = listOf("sambanova", "nvidia", "huggingface", "deepgram", "github")
+        /** やめたサービス（クレジットカードが要る・無料の分が少ない・一度きりのお試し分だけ・終わった＝GitHub Models は 2026/7/30 に終了。Mistral は 2026/11 から無料では API が使えない） */
+        val REMOVED = listOf("sambanova", "nvidia", "huggingface", "deepgram", "github", "mistral", "cerebras")
 
         /** キーを作る（サインアップする）ページ */
         val SIGNUP = linkedMapOf(
@@ -216,14 +212,9 @@ gemini:auto-lite
             "gemini" to "https://aistudio.google.com/apikey",
             "openrouter" to "https://openrouter.ai/keys",
             "cloudflare" to "https://dash.cloudflare.com/profile/api-tokens",
-            "cerebras" to "https://cloud.cerebras.ai/",
-            "mistral" to "https://console.mistral.ai/api-keys",
         )
 
         /** 設定に出す名前 */
-        val PROVIDER_LABELS = linkedMapOf(
-            "cerebras" to "Cerebras",
-            "mistral" to "Mistral",
-        )
+        val PROVIDER_LABELS = linkedMapOf<String, String>()
     }
 }
