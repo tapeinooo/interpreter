@@ -155,8 +155,10 @@ object Ai {
                 errors += "${c.key}: 制限"
             } catch (e: HttpError) {
                 // キーの間違い・モデルがないなど。しばらく使わない
-                if (e.code in listOf(400, 401, 403, 404)) Cooldown.set(c.key, 10 * 60_000L, e.message ?: "")
-                errors += "${c.key}: ${e.message?.take(80)}"
+                // 支払いの設定が要る（402）：今日はもう使わない
+                if (e.code == 402) Cooldown.set(c.key, 24 * 3600_000L, e.message ?: "")
+                else if (e.code in listOf(400, 401, 403, 404)) Cooldown.set(c.key, 10 * 60_000L, e.message ?: "")
+                errors += "${c.key}: ${why(e)}"
             } catch (e: Exception) {
                 recordMs(ctx, c, System.currentTimeMillis() - t0)
                 errors += "${c.key}: ${e.message?.take(80)}"
@@ -275,21 +277,75 @@ Answer only with JSON: {"replies": [{"mine": "...", "theirs": "..."}]}
     fun canTranscribe(st: Settings): Boolean = Cand.parse(st.sttModels).any { hasKey(st, it) }
 
     /** 設定の「つながるか確かめる」 */
-    fun test(st: Settings): String {
-        fun run(name: String, ok: Boolean, f: () -> String): String =
-            if (!ok) "・$name：キーなし" else try {
-                "・$name：OK（${f()}）"
-            } catch (e: Exception) {
-                "・$name：だめ（${e.message?.take(100)}）"
+    /** 断られた理由を、分かる言葉にする */
+    fun why(e: Exception): String = when (e) {
+        is RateLimited -> "いまは制限中（キーは使えます。しばらくすると戻ります）"
+        is HttpError -> when (e.code) {
+            402 -> "使えません（無料では使えない状態。支払いの設定が要ります）"
+            401, 403 -> "キーが違うか、使う権限がありません"
+            404 -> "モデルが見つかりません（名前が変わったかも）"
+            else -> "だめ（${e.message?.take(80)}）"
+        }
+        else -> "だめ（${e.message?.take(80)}）"
+    }
+
+    /** 1 秒の無音の WAV（聞き取りを試す用） */
+    private fun silentWav(ctx: Context): File {
+        val f = File(ctx.cacheDir, "test-silence.wav")
+        val w = WavWriter(f)
+        w.write(ShortArray(SAMPLE_RATE), SAMPLE_RATE)
+        w.close()
+        return f
+    }
+
+    /**
+     * 設定の「つながるか確かめる」：一覧を見るだけでなく、実際に短い頼みごとを 1 回して確かめる
+     * （一覧は返すのに、頼みごとは支払いがないと断るサービスがあるため）。
+     * 訳は順の中のそのサービスの最初のモデルで、聞き取りは 1 秒の無音で試す。
+     */
+    fun test(ctx: Context, st: Settings): String {
+        val chat = Cand.parse(st.chatModels)
+        val stt = Cand.parse(st.sttModels)
+        val sys = "Reply with the single word OK."
+        fun chatTry(provider: String): String {
+            val c = chat.firstOrNull { it.provider == provider } ?: return "訳の順に入っていない"
+            val r = resolve(ctx, st, c)
+            val out = chatOnce(st, r, sys, "ping")
+            return "訳 OK（${r.model}${if (out.isBlank()) "・返事が空" else ""}）"
+        }
+        fun sttTry(provider: String): String? {
+            val c = stt.firstOrNull { it.provider == provider } ?: return null
+            val r = resolve(ctx, st, c)
+            val wav = silentWav(ctx)
+            when (provider) {
+                "groq" -> Groq.transcribe(st.groqKey, r.model, wav, "ja", "", 30_000)
+                "cloudflare" -> Cloudflare.transcribe(st.cfAccountId, st.cfToken, wav, "ja", "", 40_000)
+                "gemini" -> Gemini.transcribe(st.geminiKey, r.model, wav, "ja", 40_000)
+                else -> return null
             }
-        return (listOf(
-            run("Groq", st.groqKey.isNotBlank()) { "モデル ${Groq.listModels(st.groqKey).size} 個" },
-            run("Gemini", st.geminiKey.isNotBlank()) { "モデル ${Gemini.listModels(st.geminiKey).size} 個" },
-            run("OpenRouter", st.openRouterKey.isNotBlank()) { "無料のモデル ${OpenRouter.listFreeModels(st.openRouterKey).size} 個" },
-            run("Cloudflare", st.cfToken.isNotBlank() && st.cfAccountId.isNotBlank()) { Cloudflare.verify(st.cfToken) },
-        ) + COMPAT.map { (id, base) ->
-            val url = "$base/models"
-            run(Settings.PROVIDER_LABELS[id] ?: id, st.key(id).isNotBlank()) { "モデル ${OpenAiCompat.listModels(url, st.key(id))} 個" }
-        }).joinToString("\n")
+            return "聞き取り OK"
+        }
+        fun run(name: String, provider: String, ok: Boolean): String {
+            if (!ok) return "・$name：キーなし"
+            val parts = mutableListOf<String>()
+            try {
+                parts += chatTry(provider)
+            } catch (e: Exception) {
+                parts += "訳：" + why(e)
+            }
+            try {
+                sttTry(provider)?.let { parts += it }
+            } catch (e: Exception) {
+                parts += "聞き取り：" + why(e)
+            }
+            return "・$name：" + parts.joinToString("／")
+        }
+        return listOf(
+            run("Groq", "groq", st.groqKey.isNotBlank()),
+            run("Gemini", "gemini", st.geminiKey.isNotBlank()),
+            run("Cloudflare", "cloudflare", st.cfToken.isNotBlank() && st.cfAccountId.isNotBlank()),
+            run("OpenRouter", "openrouter", st.openRouterKey.isNotBlank()),
+        ).plus(COMPAT.keys.map { id -> run(Settings.PROVIDER_LABELS[id] ?: id, id, st.key(id).isNotBlank()) })
+            .joinToString("\n")
     }
 }

@@ -538,10 +538,11 @@ private fun SetupTab() {
         scope.launch {
             busy = true
             result = "確かめています…"
-            result = withContext(Dispatchers.IO) { Ai.test(st) }
+            result = withContext(Dispatchers.IO) { Ai.test(ctx, st) }
             busy = false
         }
     }) { Text("つながるか確かめる") }
+    Text("それぞれ実際に 1 回だけ頼んで確かめます（訳は短い文、聞き取りは 1 秒の無音。無料の回数を 1〜2 回使います）。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
     if (result.isNotEmpty()) Text(result, style = MaterialTheme.typography.bodySmall)
 
     HorizontalDivider()
