@@ -17,7 +17,7 @@ class Settings(context: Context) {
     init {
         // 訳の順をはじめのまま使っていたら、新しいはじめの順に入れ替える（自分で並べ替えていたら触らない）
         val chat = p.getString("chatModels", null)?.trim()
-        if (chat == OLD_DEFAULT_CHAT || chat == PREV_DEFAULT_CHAT) p.edit().remove("chatModels").apply()
+        if (chat == OLD_DEFAULT_CHAT || chat == PREV_DEFAULT_CHAT || chat == PREV2_DEFAULT_CHAT) p.edit().remove("chatModels").apply()
         if (p.getString("sttModels", null)?.trim() == OLD_DEFAULT_STT) p.edit().remove("sttModels").apply()
         // クレジットカードが要る・無料の分が少ないサービスはやめた。順の中に残っていたら消す
         for (k in listOf("chatModels", "sttModels")) {
@@ -165,6 +165,18 @@ openrouter:meta-llama/llama-3.3-70b-instruct:free
          * gemini:auto-lite・auto-flash は、その日に使える新しい Flash-Lite・Flash を自動で選ぶ。
          * Gemma（1 日の回数がとても多い）は、いちばんの予備。
          */
+        /** v1.0.37 までのはじめの順（これのままなら新しい順に入れ替える） */
+        val PREV2_DEFAULT_CHAT = """
+gemini:auto-lite
+groq:openai/gpt-oss-120b
+gemini:auto-flash
+groq:moonshotai/kimi-k2-instruct
+groq:llama-3.3-70b-versatile
+cloudflare:@cf/meta/llama-3.3-70b-instruct-fp8-fast
+gemini:gemma-3-27b-it
+openrouter:auto-free
+""".trim()
+
         /** 一つ前のはじめの順（これのままなら新しい順に入れ替える） */
         val PREV_DEFAULT_CHAT = """
 gemini:auto-lite
@@ -182,12 +194,16 @@ openrouter:meta-llama/llama-3.3-70b-instruct:free
          */
         val DEFAULT_CHAT = """
 gemini:auto-lite
+gemini:auto-lite2
 groq:openai/gpt-oss-120b
 gemini:auto-flash
+gemini:auto-lite3
 groq:moonshotai/kimi-k2-instruct
+gemini:auto-gemma
 groq:llama-3.3-70b-versatile
+gemini:auto-gemma2
+gemini:auto-flash2
 cloudflare:@cf/meta/llama-3.3-70b-instruct-fp8-fast
-gemini:gemma-3-27b-it
 openrouter:auto-free
 """.trim()
 

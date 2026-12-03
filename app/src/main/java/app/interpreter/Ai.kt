@@ -113,18 +113,30 @@ object Ai {
             return if (best != null) Cand("openrouter", best) else c
         }
         if (c.provider != "gemini" || !c.model.startsWith("auto")) return c
-        val lite = c.model == "auto-lite"
-        val best = geminiModels(ctx, st, fetch)
-            .filter { n ->
-                val m = n.lowercase()
-                m.startsWith("gemini-") && (if (lite) m.contains("flash-lite") else m.contains("flash") && !m.contains("lite")) &&
-                    listOf("tts", "image", "live", "audio", "embedding", "thinking").none { m.contains(it) }
-            }
-            .maxByOrNull { n ->
-                val v = Regex("^gemini-(\\d+(?:\\.\\d+)?)").find(n)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
-                v - (if (n.contains("preview") || n.contains("exp")) 0.5 else 0.0)
-            }
-        return Cand("gemini", best ?: if (lite) "gemini-2.5-flash-lite" else "gemini-2.5-flash")
+        // auto-lite・auto-lite2・auto-lite3 …：新しい順に 1 番目・2 番目・3 番目（Gemini の無料の回数はモデルごとなので、並べるほど多く使える）
+        val m = Regex("^auto-(lite|flash|gemma)(\\d*)$").find(c.model) ?: return c
+        val kind = m.groupValues[1]
+        val nth = (m.groupValues[2].toIntOrNull() ?: 1) - 1
+        val bad = listOf("tts", "image", "live", "audio", "embedding", "thinking", "learnlm")
+        fun version(n: String) = Regex("^(?:gemini|gemma)-(\\d+(?:\\.\\d+)?)").find(n)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
+        fun sizeB(n: String) = Regex("(\\d+)b").find(n.lowercase().substringAfter("gemma-"))?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val all = geminiModels(ctx, st, fetch).filter { n -> bad.none { n.lowercase().contains(it) } }
+        val ranked = when (kind) {
+            // Gemma：訳に足りる大きさ（12B 以上）を、大きい順・新しい順に
+            "gemma" -> all.filter { it.lowercase().startsWith("gemma-") && sizeB(it) >= 12 }
+                .sortedWith(compareByDescending<String> { sizeB(it) }.thenByDescending { version(it) })
+            else -> all.filter { n ->
+                val l = n.lowercase()
+                l.startsWith("gemini-") && (if (kind == "lite") l.contains("flash-lite") else l.contains("flash") && !l.contains("lite"))
+            }.sortedByDescending { n -> version(n) - (if (n.contains("preview") || n.contains("exp")) 0.5 else 0.0) }
+        }
+        val pick = ranked.getOrNull(nth)
+        if (pick != null) return Cand("gemini", pick)
+        // 一覧がまだ取れていないときの予備（1 番目だけ）。2 番目以降がなければ使わない（空の名前）
+        return if (nth == 0 && ranked.isEmpty()) {
+            Cand("gemini", when (kind) { "lite" -> "gemini-2.5-flash-lite"; "flash" -> "gemini-2.5-flash"; else -> "gemma-3-27b-it" })
+        } else Cand("gemini", "")
+    }
     }
 
     // ── 使った回数（今日の分） ──
@@ -160,7 +172,7 @@ object Ai {
     }
 
     private fun <T> firstOk(ctx: Context, st: Settings, list: List<Cand>, call: (Cand) -> T): Pair<T, Cand> {
-        val usable = ordered(ctx, list.filter { hasKey(st, it) }.map { resolve(ctx, st, it) }.distinct())
+        val usable = ordered(ctx, list.filter { hasKey(st, it) }.map { resolve(ctx, st, it) }.filter { it.model.isNotEmpty() || it.provider == "cloudflare" }.distinct())
         if (usable.isEmpty()) throw NoKey()
         val errors = mutableListOf<String>()
         for (c in usable) {

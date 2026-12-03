@@ -417,7 +417,7 @@ private fun ModelsTab() {
     val ctx = LocalContext.current
     val st = remember { Settings(ctx) }
     Text(
-        "上から順に使います。制限にかかったら次へ。遅いもの（いつも 6 秒以上）は自動で後ろに回します。\n1行に「groq:モデル名」のように書きます（gemini・openrouter・cloudflare）。キーを入れていないものは飛ばします。「gemini:auto-lite」「gemini:auto-flash」は、使える新しいモデルを自動で選びます。\nGroq の無料枠は、12/14 からモデルごとに 1 日 100 回・1 分 10 回、Whisper の音声は 1 日 2 時間までです。",
+        "上から順に使います。制限にかかったら次へ。遅いもの（いつも 6 秒以上）は自動で後ろに回します。\n1行に「groq:モデル名」のように書きます（gemini・openrouter・cloudflare）。キーを入れていないものは飛ばします。「gemini:auto-lite」「gemini:auto-flash」「gemini:auto-gemma」は、使える新しいモデルを自動で選びます（auto-lite2 なら 2 番目に新しいもの。Gemini の無料の回数はモデルごとなので、並べるほど多く使えます）。\nGroq の無料枠は、12/14 からモデルごとに 1 日 100 回・1 分 10 回、Whisper の音声は 1 日 2 時間までです。",
         style = MaterialTheme.typography.bodySmall,
     )
     var chat by remember { mutableStateOf(st.chatModels) }
@@ -445,7 +445,7 @@ private fun Speeds(lines: String) {
         val ms = Ai.avgMs(ctx, c)
         val rest = Cooldown.remainingMs(c.key)
         val used = Ai.usageText(ctx, st, c)
-        "・${orig.key}${if (orig != c) "（${c.model}）" else ""}：" + (if (ms != null) "%.1f 秒".format(ms / 1000.0) else "まだ使っていない") +
+        "・${orig.key}${if (orig != c) "（${c.model.ifEmpty { "なし" }}）" else ""}：" + (if (ms != null) "%.1f 秒".format(ms / 1000.0) else "まだ使っていない") +
             (if (used.isNotEmpty()) "・$used" else "") +
             (if (rest > 0) "（休み中 あと${rest / 60_000 + 1}分）" else "")
     }
