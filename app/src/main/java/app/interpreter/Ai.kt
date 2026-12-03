@@ -137,7 +137,6 @@ object Ai {
             Cand("gemini", when (kind) { "lite" -> "gemini-2.5-flash-lite"; "flash" -> "gemini-2.5-flash"; else -> "gemma-3-27b-it" })
         } else Cand("gemini", "")
     }
-    }
 
     // ── 使った回数（今日の分） ──
 
