@@ -37,6 +37,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -543,7 +545,17 @@ private fun SetupTab() {
         }
     }) { Text("つながるか確かめる") }
     Text("それぞれ実際に 1 回だけ頼んで確かめます（訳は短い文、聞き取りは 1 秒の無音。無料の回数を 1〜2 回使います）。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
-    if (result.isNotEmpty()) Text(result, style = MaterialTheme.typography.bodySmall)
+    if (result.isNotEmpty()) {
+        // 結果は選んで写せる。📋 でまとめて写す
+        SelectionContainer { Text(result, style = MaterialTheme.typography.bodySmall) }
+        TextButton(onClick = {
+            ctx.getSystemService(android.content.ClipboardManager::class.java)
+                ?.setPrimaryClip(android.content.ClipData.newPlainText("つながるか確かめる", result))
+        }) {
+            Icon(Icons.Filled.ContentCopy, null, Modifier.size(16.dp))
+            Text("  結果を写す")
+        }
+    }
 
     HorizontalDivider()
     Heading("端末の中の聞き取り・読み上げ")

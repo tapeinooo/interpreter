@@ -85,8 +85,33 @@ object Ai {
         }
     }
 
-    /** auto-lite → いちばん新しい Flash-Lite、auto-flash → いちばん新しい Flash（試しの版は後回し） */
+    /** OpenRouter の無料のモデル（:free）の一覧（1 日に 1 回取り直す） */
+    private fun openRouterFree(ctx: Context, st: Settings, fetch: Boolean): List<String> {
+        val p = ctx.getSharedPreferences("openrouter_models", Context.MODE_PRIVATE)
+        val cached = p.getString("list", "").orEmpty().split(",").filter { it.isNotBlank() }
+        if (!fetch || (cached.isNotEmpty() && System.currentTimeMillis() - p.getLong("at", 0) < MODELS_MS)) return cached
+        return try {
+            OpenRouter.listFreeModels(st.openRouterKey).also {
+                p.edit().putString("list", it.joinToString(",")).putLong("at", System.currentTimeMillis()).apply()
+            }
+        } catch (e: Exception) {
+            cached
+        }
+    }
+
+    /** 訳に向く無料のモデルを、この順で探す（名前の一部） */
+    private val OPENROUTER_PREF = listOf("gpt-oss-120b", "llama-3.3-70b", "deepseek", "qwen3", "gemma-3-27b", "mistral-small", "llama")
+
+    /**
+     * auto-lite → いちばん新しい Flash-Lite、auto-flash → いちばん新しい Flash（試しの版は後回し）。
+     * openrouter:auto-free → その日に使える無料のモデルから、訳に向くものを選ぶ（無料のモデルはよく入れ替わるため）。
+     */
     private fun resolve(ctx: Context, st: Settings, c: Cand, fetch: Boolean = true): Cand {
+        if (c.provider == "openrouter" && c.model == "auto-free") {
+            val free = openRouterFree(ctx, st, fetch)
+            val best = OPENROUTER_PREF.firstNotNullOfOrNull { k -> free.firstOrNull { it.contains(k, ignoreCase = true) } } ?: free.firstOrNull()
+            return if (best != null) Cand("openrouter", best) else c
+        }
         if (c.provider != "gemini" || !c.model.startsWith("auto")) return c
         val lite = c.model == "auto-lite"
         val best = geminiModels(ctx, st, fetch)
@@ -306,7 +331,8 @@ Answer only with JSON: {"replies": [{"mine": "...", "theirs": "..."}]}
     fun test(ctx: Context, st: Settings): String {
         val chat = Cand.parse(st.chatModels)
         val stt = Cand.parse(st.sttModels)
-        val sys = "Reply with the single word OK."
+        // Groq の JSON 指定は、文の中に「json」がないと断られるので入れる
+        val sys = "Answer only with JSON: {\"ok\": true}"
         fun chatTry(provider: String): String {
             val c = chat.firstOrNull { it.provider == provider } ?: return "訳の順に入っていない"
             val r = resolve(ctx, st, c)

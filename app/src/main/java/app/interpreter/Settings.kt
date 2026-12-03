@@ -23,6 +23,8 @@ class Settings(context: Context) {
         for (k in listOf("chatModels", "sttModels")) {
             val v = p.getString(k, null) ?: continue
             val kept = v.lines().filter { line -> REMOVED.none { line.trim().startsWith("$it:") } }.joinToString("\n")
+                // OpenRouter の無料のモデルはよく入れ替わるので、決め打ちの名前は自動で選ぶ形に
+                .replace("openrouter:meta-llama/llama-3.3-70b-instruct:free", "openrouter:auto-free")
             if (kept != v) p.edit().putString(k, kept).apply()
         }
     }
@@ -186,7 +188,7 @@ groq:moonshotai/kimi-k2-instruct
 groq:llama-3.3-70b-versatile
 cloudflare:@cf/meta/llama-3.3-70b-instruct-fp8-fast
 gemini:gemma-3-27b-it
-openrouter:meta-llama/llama-3.3-70b-instruct:free
+openrouter:auto-free
 """.trim()
 
         val OLD_DEFAULT_STT = """
