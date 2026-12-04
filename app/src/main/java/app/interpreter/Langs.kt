@@ -9,7 +9,7 @@ import java.util.Locale
  *  - name：画面に出す名前（日本語）
  *  - self：その言語での名前（相手に見せるボタン用）
  *  - english：AI に渡す言語の名前
- * 並びは、組（よく使う・アジア・ヨーロッパなど）ごとに五十音順。
+ * 並びは、組（よく使う・東アジア・東南アジア・南アジア・中央アジア・ヨーロッパなど）ごとに五十音順。
  */
 data class Lang(
     val code: String,
@@ -31,21 +31,24 @@ object Langs {
     val all = listOf(
         Lang("ja", "ja-JP", "日本語", "日本語", "Japanese"),
         Lang("en", "en-US", "英語", "English", "English"),
-        // ── アジア（五十音順） ──
-        Lang("id", "id-ID", "インドネシア語", "Bahasa Indonesia", "Indonesian"),
-        Lang("uz", "uz-UZ", "ウズベク語", "Oʻzbekcha", "Uzbek"),
+        // ── 東アジア（五十音順） ──
         Lang("ko", "ko-KR", "韓国語", "한국어", "Korean"),
-        Lang("si", "si-LK", "シンハラ語", "සිංහල", "Sinhala (Sri Lanka)", aliases = listOf("sinhalese")),
-        Lang("th", "th-TH", "タイ語", "ไทย", "Thai"),
-        Lang("tl", "fil-PH", "タガログ語", "Tagalog", "Tagalog (Filipino)", aliases = listOf("filipino")),
         Lang("zh", "zh-CN", "中国語（簡体字）", "简体中文", "Chinese (Simplified, Mainland China)", aliases = listOf("mandarin")),
         Lang("zht", "zh-TW", "中国語（繁体字）", "繁體中文", "Chinese (Traditional, Taiwan / Hong Kong)", whisper = "zh"),
+        Lang("mn", "mn-MN", "モンゴル語", "Монгол", "Mongolian"),
+        // ── 東南アジア（五十音順） ──
+        Lang("id", "id-ID", "インドネシア語", "Bahasa Indonesia", "Indonesian"),
+        Lang("th", "th-TH", "タイ語", "ไทย", "Thai"),
+        Lang("tl", "fil-PH", "タガログ語", "Tagalog", "Tagalog (Filipino)", aliases = listOf("filipino")),
+        Lang("vi", "vi-VN", "ベトナム語", "Tiếng Việt", "Vietnamese"),
+        Lang("my", "my-MM", "ミャンマー語", "မြန်မာ", "Burmese (Myanmar)", aliases = listOf("myanmar", "burmese")),
+        // ── 南アジア（五十音順） ──
+        Lang("si", "si-LK", "シンハラ語", "සිංහල", "Sinhala (Sri Lanka)", aliases = listOf("sinhalese")),
         Lang("ne", "ne-NP", "ネパール語", "नेपाली", "Nepali"),
         Lang("hi", "hi-IN", "ヒンディー語", "हिन्दी", "Hindi"),
-        Lang("vi", "vi-VN", "ベトナム語", "Tiếng Việt", "Vietnamese"),
         Lang("bn", "bn-BD", "ベンガル語", "বাংলা", "Bengali (Bangladesh)", aliases = listOf("bangla")),
-        Lang("my", "my-MM", "ミャンマー語", "မြန်မာ", "Burmese (Myanmar)", aliases = listOf("myanmar", "burmese")),
-        Lang("mn", "mn-MN", "モンゴル語", "Монгол", "Mongolian"),
+        // ── 中央アジア（五十音順） ──
+        Lang("uz", "uz-UZ", "ウズベク語", "Oʻzbekcha", "Uzbek"),
         // ── ヨーロッパなど（五十音順） ──
         Lang("es", "es-ES", "スペイン語", "Español", "Spanish"),
         Lang("da", "da-DK", "デンマーク語", "Dansk", "Danish"),
@@ -55,12 +58,15 @@ object Langs {
     )
 
     /** 一覧の組の見出し */
-    val GROUPS = listOf("よく使う", "アジア", "ヨーロッパなど")
+    val GROUPS = listOf("よく使う", "東アジア", "東南アジア", "南アジア", "中央アジア", "ヨーロッパなど")
 
     fun groupOf(code: String): Int = when (code) {
-        "ja", "en" -> 0
-        "es", "pt", "fr", "de", "da" -> 2
-        else -> 1
+        "ko", "zh", "zht", "mn" -> 1
+        "id", "th", "tl", "vi", "my" -> 2
+        "si", "ne", "hi", "bn" -> 3
+        "uz" -> 4
+        "es", "da", "de", "fr", "pt" -> 5
+        else -> 0
     }
 
     fun of(code: String): Lang = all.firstOrNull { it.code == code } ?: all[1]
