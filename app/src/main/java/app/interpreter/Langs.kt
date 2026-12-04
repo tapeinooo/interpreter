@@ -22,6 +22,8 @@ data class Lang(
     /** Whisper が返すことのある別の名前（例：ビルマ語は "myanmar"） */
     val aliases: List<String> = emptyList(),
 ) {
+    /** 一覧での組（0＝よく使う、1＝アジア、2＝そのほか） */
+    val group: Int get() = Langs.groupOf(code)
     val locale: Locale get() = Locale.forLanguageTag(tag)
 }
 
@@ -51,6 +53,15 @@ object Langs {
         Lang("de", "de-DE", "ドイツ語", "Deutsch", "German"),
         Lang("da", "da-DK", "デンマーク語", "Dansk", "Danish"),
     )
+
+    /** 一覧の組の見出し */
+    val GROUPS = listOf("よく使う", "アジア（コンビニで働いていそうな人）", "ヨーロッパなど")
+
+    fun groupOf(code: String): Int = when (code) {
+        "ja", "en" -> 0
+        "es", "pt", "fr", "de", "da" -> 2
+        else -> 1
+    }
 
     fun of(code: String): Lang = all.firstOrNull { it.code == code } ?: all[1]
 

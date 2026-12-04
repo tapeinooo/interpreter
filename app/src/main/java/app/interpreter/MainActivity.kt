@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -726,14 +727,42 @@ private fun LangPill(lang: Lang, mine: Boolean, exclude: String, onPick: (String
             Text(lang.self, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = c.onBubble)
             Icon(Icons.Filled.ArrowDropDown, "言語を選ぶ", tint = c.onBubble)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            Langs.all.filter { it.code != exclude }.forEach { l ->
+        // 高さはほどほどにして、あとは中でスクロール。組ごとに見出し
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 420.dp)) {
+            LangGroups(Langs.all.filter { it.code != exclude }) { l ->
                 DropdownMenuItem(
-                    text = { Text("${l.self}（${l.name}）") },
+                    text = { LangLabel(l) },
                     trailingIcon = { if (l.code == lang.code) Icon(Icons.Filled.Check, null) },
                     onClick = { open = false; onPick(l.code) },
+                    modifier = Modifier.height(44.dp),
                 )
             }
+        }
+    }
+}
+
+/** 言語の一覧を組ごとに並べる（見出し付き）。いちばん下に押しやすいよう余白 */
+@Composable
+private fun LangGroups(langs: List<Lang>, item: @Composable (Lang) -> Unit) {
+    langs.groupBy { it.group }.toSortedMap().forEach { (g, list) ->
+        Text(
+            Langs.GROUPS[g],
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 2.dp),
+        )
+        list.forEach { item(it) }
+    }
+    Spacer(Modifier.height(16.dp))
+}
+
+/** 一覧の1行：日本語の名前と、その言語での名前（小さく） */
+@Composable
+private fun LangLabel(l: Lang) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(l.name, maxLines = 1)
+        if (l.self != l.name) {
+            Text("  ${l.self}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline, maxLines = 1)
         }
     }
 }
@@ -741,21 +770,22 @@ private fun LangPill(lang: Lang, mine: Boolean, exclude: String, onPick: (String
 /** 全自動で聞く言語の一覧（その場に出す。選んでも閉じない） */
 @Composable
 private fun AutoLangMenu(open: Boolean, onDismiss: () -> Unit, langs: List<String>, me: String, them: String, onToggleLang: (String, Boolean) -> Unit) {
-    DropdownMenu(expanded = open, onDismissRequest = onDismiss) {
+    DropdownMenu(expanded = open, onDismissRequest = onDismiss, modifier = Modifier.heightIn(max = 420.dp)) {
         Text(
             "全自動で聞く言語",
             style = MaterialTheme.typography.labelLarge,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
         )
-        Langs.all.forEach { l ->
+        LangGroups(Langs.all) { l ->
             val fixed = l.code == me || l.code == them
             val on = l.code in langs
             DropdownMenuItem(
-                text = { Text("${l.name}（${l.self}）") },
+                text = { LangLabel(l) },
                 enabled = !fixed,
                 leadingIcon = { Checkbox(checked = on || fixed, onCheckedChange = null, enabled = !fixed) },
                 // 選んでも閉じない（続けて選べる）
                 onClick = { onToggleLang(l.code, !on) },
+                modifier = Modifier.height(44.dp),
             )
         }
     }
