@@ -181,7 +181,8 @@ object Talk {
     private fun heard(ctx: Context, mine: Boolean, r: Listener.Result, liveId: Long?) {
         val st = Settings(ctx)
         val (from, to) = langs(st, mine)
-        val wantRelisten = st.relisten && r.wav != null && r.seconds > 0.4 && Net.online(ctx) && Ai.canTranscribe(st)
+        // スマホの聞き取りが何も出さなかったとき（その言語がスマホにないなど）は、聞き直しが OFF でも Whisper に頼む
+        val wantRelisten = (st.relisten || r.text.isBlank()) && r.wav != null && r.seconds > 0.4 && Net.online(ctx) && Ai.canTranscribe(st)
         if (r.text.isBlank() && !wantRelisten) {
             liveId?.let { Store.remove(it) }
             notice.value = "聞き取れませんでした"
@@ -304,6 +305,11 @@ object Talk {
                         wav.delete()
                         notice.value = "聞き取れませんでした: ${e.message?.lines()?.firstOrNull()}"
                         return@withLock
+                    }
+                    // 繁体字と簡体字のように、Whisper では同じ言語のもの：選んである方にそろえる
+                    if (code !in allowed) {
+                        val w = Langs.all.firstOrNull { it.code == code }?.whisper
+                        Langs.all.firstOrNull { it.whisper == w && it.code in allowed }?.let { code = it.code }
                     }
                     // 選んだ言語のどれでもなければ、いちばんありそうな言語に決めて聞き直す
                     if (code !in allowed && text.isNotBlank()) {

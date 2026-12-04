@@ -293,7 +293,7 @@ Answer only with JSON: {"replies": [{"mine": "...", "theirs": "..."}]}
         audioSec.set(maxOf(10.0, (wav.length() - 44) / 2.0 / SAMPLE_RATE))
         val out = try {
             firstOk(ctx, st, Cand.parse(st.sttModels)) { c ->
-                val code = lang?.code ?: ""
+                val code = lang?.whisper ?: ""
                 when (c.provider) {
                     "groq" -> Groq.transcribe(st.groqKey, c.model, wav, code, "", 30_000)
                     "cloudflare" -> Cloudflare.transcribe(st.cfAccountId, st.cfToken, wav, code, "", 40_000)

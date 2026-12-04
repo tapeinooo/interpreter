@@ -9,8 +9,19 @@ import java.util.Locale
  *  - name：画面に出す名前（日本語）
  *  - self：その言語での名前（相手に見せるボタン用）
  *  - english：AI に渡す言語の名前
+ * 並びは、港区・渋谷区あたりで会いそうな順（店員さん・観光客・住んでいる人）。
  */
-data class Lang(val code: String, val tag: String, val name: String, val self: String, val english: String) {
+data class Lang(
+    val code: String,
+    val tag: String,
+    val name: String,
+    val self: String,
+    val english: String,
+    /** Whisper に渡す言語（ふつうは code と同じ。繁体字の中国語は "zh"） */
+    val whisper: String = code,
+    /** Whisper が返すことのある別の名前（例：ビルマ語は "myanmar"） */
+    val aliases: List<String> = emptyList(),
+) {
     val locale: Locale get() = Locale.forLanguageTag(tag)
 }
 
@@ -18,15 +29,28 @@ object Langs {
     val all = listOf(
         Lang("ja", "ja-JP", "日本語", "日本語", "Japanese"),
         Lang("en", "en-US", "英語", "English", "English"),
-        Lang("zh", "zh-CN", "中国語", "中文", "Chinese (Simplified)"),
+        Lang("zh", "zh-CN", "中国語（簡体字）", "简体中文", "Chinese (Simplified, Mainland China)", aliases = listOf("mandarin")),
+        Lang("zht", "zh-TW", "中国語（繁体字）", "繁體中文", "Chinese (Traditional, Taiwan / Hong Kong)", whisper = "zh"),
         Lang("ko", "ko-KR", "韓国語", "한국어", "Korean"),
+        Lang("vi", "vi-VN", "ベトナム語", "Tiếng Việt", "Vietnamese"),
+        Lang("ne", "ne-NP", "ネパール語", "नेपाली", "Nepali"),
+        Lang("my", "my-MM", "ミャンマー語", "မြန်မာ", "Burmese (Myanmar)", aliases = listOf("myanmar", "burmese")),
+        Lang("si", "si-LK", "シンハラ語", "සිංහල", "Sinhala (Sri Lanka)", aliases = listOf("sinhalese")),
+        Lang("uz", "uz-UZ", "ウズベク語", "Oʻzbekcha", "Uzbek"),
+        Lang("bn", "bn-BD", "ベンガル語", "বাংলা", "Bengali (Bangladesh)", aliases = listOf("bangla")),
+        Lang("tl", "fil-PH", "タガログ語", "Tagalog", "Tagalog (Filipino)", aliases = listOf("filipino")),
+        Lang("id", "id-ID", "インドネシア語", "Bahasa Indonesia", "Indonesian"),
+        Lang("th", "th-TH", "タイ語", "ไทย", "Thai"),
+        Lang("hi", "hi-IN", "ヒンディー語", "हिन्दी", "Hindi"),
+        Lang("mn", "mn-MN", "モンゴル語", "Монгол", "Mongolian"),
         Lang("es", "es-ES", "スペイン語", "Español", "Spanish"),
         Lang("pt", "pt-BR", "ポルトガル語", "Português", "Portuguese"),
         Lang("fr", "fr-FR", "フランス語", "Français", "French"),
         Lang("de", "de-DE", "ドイツ語", "Deutsch", "German"),
+        Lang("it", "it-IT", "イタリア語", "Italiano", "Italian"),
+        Lang("ru", "ru-RU", "ロシア語", "Русский", "Russian"),
+        Lang("ar", "ar-SA", "アラビア語", "العربية", "Arabic"),
         Lang("da", "da-DK", "デンマーク語", "Dansk", "Danish"),
-        Lang("vi", "vi-VN", "ベトナム語", "Tiếng Việt", "Vietnamese"),
-        Lang("tl", "fil-PH", "タガログ語", "Tagalog", "Tagalog (Filipino)"),
     )
 
     fun of(code: String): Lang = all.firstOrNull { it.code == code } ?: all[1]
@@ -38,16 +62,21 @@ object Langs {
     fun find(whisper: String, text: String): String {
         val w = whisper.trim().lowercase()
         if (w.isNotEmpty()) {
-            all.firstOrNull { it.code == w || it.english.lowercase().startsWith(w) }?.let { return it.code }
+            all.firstOrNull { it.code == w || it.whisper == w || it.english.lowercase().startsWith(w) || w in it.aliases }?.let { return it.code }
         }
         return when {
             text.any { it in '\u3040'..'\u30ff' } -> "ja"
             text.any { it in '\uac00'..'\ud7af' } -> "ko"
             text.any { it in '\u4e00'..'\u9fff' } -> "zh"
+            text.any { it in '\u0e00'..'\u0e7f' } -> "th"
+            text.any { it in '\u1000'..'\u109f' } -> "my"
+            text.any { it in '\u0d80'..'\u0dff' } -> "si"
+            text.any { it in '\u0980'..'\u09ff' } -> "bn"
+            text.any { it in '\u0600'..'\u06ff' } -> "ar"
             else -> ""
         }
     }
 
     /** 日本語・中国語は区切りに空白を入れない */
-    fun joiner(code: String): String = if (code in listOf("ja", "zh")) "" else " "
+    fun joiner(code: String): String = if (code in listOf("ja", "zh", "zht", "th", "my")) "" else " "
 }
