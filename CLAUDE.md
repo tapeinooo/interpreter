@@ -17,7 +17,7 @@ https://raw.githubusercontent.com/tapeinooo/app-rules/main/RULES.md を開く）
 - 署名の鍵：Secret `RELEASE_KEYSTORE_B64` → `app/release.keystore`。別名・パスワードはどちらも `interpreter`（`app/build.gradle.kts`）。Mac の控えは `~/keys/interpreter-release.keystore`。
 - build.yml の例外：Secret がないときも `minifyReleaseWithR8` だけ動かし、コンパイルと縮小が通るかを確かめる（APK は作らない・出さない）。
 - 部品の多くは「たぺいノート」（tapeinooo/lecture-notes）から持ってきた：`Engines.kt`（Groq・Gemini・OpenRouter・Cloudflare、制限の待ち時間の読み取り、Cooldown）、`LocalRecognizer.kt`（端末内の聞き取り。最後の文字を待つ `finish` を足した）。
-- 言語を足すときは `Langs.kt` の一覧に1行足す（Whisper での名前が違うときは `whisper`・`aliases`）。並びは都内（港区・渋谷区など）のコンビニで働いていそうな人の言葉を先に（中国・ベトナム・ネパール・ミャンマー・スリランカ・ウズベキスタン・バングラデシュ・フィリピン・インドネシア・モンゴルなど）。
+- 言語を足すときは `Langs.kt` の一覧に1行足す（Whisper での名前が違うときは `whisper`・`aliases`）。並びは組（よく使う・アジア・ヨーロッパなど）ごとに五十音順。中国語の簡体字・繁体字は隣に。画面に「コンビニ」など、相手の仕事や立場を決めつける言葉は出さない（失礼なので）。
 - スマホに入っていない言語は端末内の聞き取りが文字を出さないので、そのときは聞き直しが OFF でも Whisper に頼む。
 
 ## ファイルの役割

@@ -9,7 +9,7 @@ import java.util.Locale
  *  - name：画面に出す名前（日本語）
  *  - self：その言語での名前（相手に見せるボタン用）
  *  - english：AI に渡す言語の名前
- * 並びは、都内のコンビニで働いていそうな人の言葉を先に（多そうな順）。
+ * 並びは、組（よく使う・アジア・ヨーロッパなど）ごとに五十音順。
  */
 data class Lang(
     val code: String,
@@ -31,31 +31,31 @@ object Langs {
     val all = listOf(
         Lang("ja", "ja-JP", "日本語", "日本語", "Japanese"),
         Lang("en", "en-US", "英語", "English", "English"),
-        // ── 都内（港区・渋谷区など）のコンビニで働いていそうな人の言葉（多そうな順） ──
-        Lang("zh", "zh-CN", "中国語（簡体字）", "简体中文", "Chinese (Simplified, Mainland China)", aliases = listOf("mandarin")),
-        Lang("vi", "vi-VN", "ベトナム語", "Tiếng Việt", "Vietnamese"),
-        Lang("ne", "ne-NP", "ネパール語", "नेपाली", "Nepali"),
-        Lang("my", "my-MM", "ミャンマー語", "မြန်မာ", "Burmese (Myanmar)", aliases = listOf("myanmar", "burmese")),
-        Lang("si", "si-LK", "シンハラ語", "සිංහල", "Sinhala (Sri Lanka)", aliases = listOf("sinhalese")),
-        Lang("uz", "uz-UZ", "ウズベク語", "Oʻzbekcha", "Uzbek"),
-        Lang("bn", "bn-BD", "ベンガル語", "বাংলা", "Bengali (Bangladesh)", aliases = listOf("bangla")),
-        Lang("tl", "fil-PH", "タガログ語", "Tagalog", "Tagalog (Filipino)", aliases = listOf("filipino")),
+        // ── アジア（五十音順） ──
         Lang("id", "id-ID", "インドネシア語", "Bahasa Indonesia", "Indonesian"),
-        Lang("mn", "mn-MN", "モンゴル語", "Монгол", "Mongolian"),
+        Lang("uz", "uz-UZ", "ウズベク語", "Oʻzbekcha", "Uzbek"),
         Lang("ko", "ko-KR", "韓国語", "한국어", "Korean"),
-        Lang("zht", "zh-TW", "中国語（繁体字）", "繁體中文", "Chinese (Traditional, Taiwan / Hong Kong)", whisper = "zh"),
-        Lang("hi", "hi-IN", "ヒンディー語", "हिन्दी", "Hindi"),
+        Lang("si", "si-LK", "シンハラ語", "සිංහල", "Sinhala (Sri Lanka)", aliases = listOf("sinhalese")),
         Lang("th", "th-TH", "タイ語", "ไทย", "Thai"),
-        // ── そのほか ──
+        Lang("tl", "fil-PH", "タガログ語", "Tagalog", "Tagalog (Filipino)", aliases = listOf("filipino")),
+        Lang("zh", "zh-CN", "中国語（簡体字）", "简体中文", "Chinese (Simplified, Mainland China)", aliases = listOf("mandarin")),
+        Lang("zht", "zh-TW", "中国語（繁体字）", "繁體中文", "Chinese (Traditional, Taiwan / Hong Kong)", whisper = "zh"),
+        Lang("ne", "ne-NP", "ネパール語", "नेपाली", "Nepali"),
+        Lang("hi", "hi-IN", "ヒンディー語", "हिन्दी", "Hindi"),
+        Lang("vi", "vi-VN", "ベトナム語", "Tiếng Việt", "Vietnamese"),
+        Lang("bn", "bn-BD", "ベンガル語", "বাংলা", "Bengali (Bangladesh)", aliases = listOf("bangla")),
+        Lang("my", "my-MM", "ミャンマー語", "မြန်မာ", "Burmese (Myanmar)", aliases = listOf("myanmar", "burmese")),
+        Lang("mn", "mn-MN", "モンゴル語", "Монгол", "Mongolian"),
+        // ── ヨーロッパなど（五十音順） ──
         Lang("es", "es-ES", "スペイン語", "Español", "Spanish"),
-        Lang("pt", "pt-BR", "ポルトガル語", "Português", "Portuguese"),
-        Lang("fr", "fr-FR", "フランス語", "Français", "French"),
-        Lang("de", "de-DE", "ドイツ語", "Deutsch", "German"),
         Lang("da", "da-DK", "デンマーク語", "Dansk", "Danish"),
+        Lang("de", "de-DE", "ドイツ語", "Deutsch", "German"),
+        Lang("fr", "fr-FR", "フランス語", "Français", "French"),
+        Lang("pt", "pt-BR", "ポルトガル語", "Português", "Portuguese"),
     )
 
     /** 一覧の組の見出し */
-    val GROUPS = listOf("よく使う", "アジア（コンビニで働いていそうな人）", "ヨーロッパなど")
+    val GROUPS = listOf("よく使う", "アジア", "ヨーロッパなど")
 
     fun groupOf(code: String): Int = when (code) {
         "ja", "en" -> 0
