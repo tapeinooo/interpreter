@@ -75,6 +75,9 @@ class Settings(context: Context) {
     /** 吹き出しに「大きく見せる」ボタンを出す */
     var bigButton by bool("bigButton", true)
 
+    /** 会話の画面を出している間は、画面を消さない（置いたまま全自動で聞いていても止まらないように） */
+    var keepAwake by bool("keepAwake", true)
+
     /** 文字の入力欄を出す（ふだんは隠す） */
     var showInput by bool("showInput", false)
 

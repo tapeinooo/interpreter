@@ -17,6 +17,14 @@ object Speaker {
     /** いま読み上げている発言の id（なければ null） */
     val speaking = MutableStateFlow<Long?>(null)
     @Volatile private var lastEnd = 0L
+    /** いま読んでいる読み上げの印。前の読み上げの「止まった」知らせで、今の読み上げを終わったことにしないため */
+    @Volatile private var current = ""
+
+    private fun ended(utteranceId: String?) {
+        if (utteranceId != current) return
+        lastEnd = System.currentTimeMillis()
+        speaking.value = null
+    }
 
     /** 最近読み上げた文（読み上げ中も聞くとき、拾ってしまった自分の読み上げを捨てるため） */
     private val recent = ArrayDeque<Pair<Long, String>>()
@@ -58,26 +66,25 @@ object Speaker {
     @Volatile private var startedAt = 0L
     @Volatile private var maxMs = 0L
 
+    private var app: Context? = null
+
+    /** 音量が 0 のとき（読み上げても聞こえないので知らせる） */
+    var onMuted: () -> Unit = {}
+
     fun init(ctx: Context) {
+        app = ctx.applicationContext
         if (tts != null) return
         tts = TextToSpeech(ctx.applicationContext) { status ->
             ready = status == TextToSpeech.SUCCESS
             if (ready) {
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {}
-                    override fun onDone(utteranceId: String?) {
-                        lastEnd = System.currentTimeMillis()
-                        speaking.value = null
-                    }
+                    override fun onDone(utteranceId: String?) = ended(utteranceId)
                     @Deprecated("古い Android 用")
-                    override fun onError(utteranceId: String?) {
-                        lastEnd = System.currentTimeMillis()
-                        speaking.value = null
-                    }
-                    override fun onStop(utteranceId: String?, interrupted: Boolean) {
-                        lastEnd = System.currentTimeMillis()
-                        speaking.value = null
-                    }
+                    override fun onError(utteranceId: String?) = ended(utteranceId)
+
+                    override fun onError(utteranceId: String?, errorCode: Int) = ended(utteranceId)
+                    override fun onStop(utteranceId: String?, interrupted: Boolean) = ended(utteranceId)
                 })
                 pending?.invoke()
                 pending = null
@@ -90,6 +97,9 @@ object Speaker {
      * pitch は話した人の声の高さ（Hz）。設定で「声に合わせる」なら、男女で声を選ぶ。
      * 男女の声を設定で選んでいなければ、ふだんの声の高さを上げ下げして近づける。
      */
+    /** 読み上げの声がない言語のとき（画面に知らせを出すため） */
+    var onNoVoice: (Lang) -> Unit = {}
+
     fun speak(st: Settings, text: String, lang: Lang, id: Long, pitch: Float = 0f) {
         val go = {
             val t = tts
@@ -103,27 +113,37 @@ object Speaker {
                 val forGender = if (gender.isNotEmpty()) st.voice(st.voiceKey(lang.code, gender)) else ""
                 val name = forGender.ifEmpty { st.voice(lang.code) }
                 val v = if (name.isNotEmpty()) all.firstOrNull { it.name == name } else null
-                if (v != null) t.setVoice(v) else t.setLanguage(lang.locale)
-                // 男女の声を選んでいないときは、声の高さで近づける
-                val p = when {
-                    forGender.isNotEmpty() && v != null -> 1.0f
-                    gender == "m" -> 0.8f
-                    gender == "f" -> 1.15f
-                    else -> 1.0f
-                }
-                t.setPitch(p)
-                t.setSpeechRate(st.speechRate)
-                speaking.value = id
-                startedAt = System.currentTimeMillis()
-                // 長くてもこのくらいで読み終わるはず（1 文字 0.3 秒＋5 秒）
-                maxMs = text.length * 300L + 5_000
-                synchronized(recent) {
-                    recent.addLast(System.currentTimeMillis() to text)
-                    while (recent.size > 5) recent.removeFirst()
-                }
-                if (t.speak(text, TextToSpeech.QUEUE_FLUSH, null, "u$id") != TextToSpeech.SUCCESS) {
-                    // 読めなかった（声のデータがないなど）
+                val ok = if (v != null) t.setVoice(v) == TextToSpeech.SUCCESS else t.setLanguage(lang.locale) >= TextToSpeech.LANG_AVAILABLE
+                if (!ok) {
+                    // その言語の声がスマホにない：ほかの言語の声で読むと聞き取れないので、読まない
                     speaking.value = null
+                    onNoVoice(lang)
+                } else {
+                    // 男女の声を選んでいないときは、声の高さで近づける
+                    val p = when {
+                        forGender.isNotEmpty() && v != null -> 1.0f
+                        gender == "m" -> 0.8f
+                        gender == "f" -> 1.15f
+                        else -> 1.0f
+                    }
+                    t.setPitch(p)
+                    t.setSpeechRate(st.speechRate)
+                    speaking.value = id
+                    startedAt = System.currentTimeMillis()
+                    // 長くてもこのくらいで読み終わるはず（1 文字 0.3 秒＋5 秒）
+                    maxMs = text.length * 300L + 5_000
+                    synchronized(recent) {
+                        recent.addLast(System.currentTimeMillis() to text)
+                        while (recent.size > 5) recent.removeFirst()
+                    }
+                    // 音量が 0 だと聞こえないので知らせる（読み上げは続ける）
+                    val am = app?.getSystemService(android.media.AudioManager::class.java)
+                    if (am != null && am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) == 0) onMuted()
+                    val utt = "u$id-${System.nanoTime()}"
+                    current = utt
+                    if (t.speak(text, TextToSpeech.QUEUE_FLUSH, null, utt) != TextToSpeech.SUCCESS) {
+                        speaking.value = null
+                    }
                 }
             }
         }
@@ -131,7 +151,9 @@ object Speaker {
     }
 
     fun stop() {
+        current = ""
         tts?.stop()
+        if (speaking.value != null) lastEnd = System.currentTimeMillis()
         speaking.value = null
     }
 

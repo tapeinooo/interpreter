@@ -238,7 +238,10 @@ class LocalRecognizer(
                 error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS
             if (fatal || recentErrors.size >= 8) {
                 gaveUp = true
-                onError("端末内の聞き取りが使えません（コード $error）。設定の「端末内の音声モデルを準備」を試してください。")
+                onError(
+                    if (fatal) "この言語はスマホの聞き取りに入っていません。話し終わったら AI で文字にします"
+                    else "スマホの聞き取りが止まりました（コード $error）。話し終わったら AI で文字にします",
+                )
                 active = false
                 end()
                 return

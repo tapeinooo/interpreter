@@ -236,6 +236,8 @@ private fun DisplayTab() {
     Toggle("向かい合わせ", "上半分を逆さにして相手に向けます。机に置いて向かい合うとき。会話の画面の下の ⟲ でも切り替えられます", face) { face = it; st.faceToFace = it }
     var input by remember { mutableStateOf(st.showInput) }
     Toggle("文字の入力欄を出す", "ふだんは隠しておき、会話の画面の下の ⌨ で出し入れできます", input) { input = it; st.showInput = it }
+    var awake by remember { mutableStateOf(st.keepAwake) }
+    Toggle("会話の画面では画面を消さない", "画面が消えると聞くのも止まるので、置いたまま全自動で使うときは ON に", awake) { awake = it; st.keepAwake = it }
     var big by remember { mutableStateOf(st.bigButton) }
     Toggle("「大きく見せる」ボタンを出す", "吹き出しの ⛶ で、訳を画面いっぱいに出します", big) { big = it; st.bigButton = it }
 

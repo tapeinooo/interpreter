@@ -54,6 +54,11 @@ object Talk {
     /** 発言 id ごとの回答案 */
     val suggestions = MutableStateFlow<Map<Long, Suggest>>(emptyMap())
 
+    init {
+        Speaker.onMuted = { notice.value = "音量が 0 なので、読み上げが聞こえません（スマホの音量を上げてください）" }
+        Speaker.onNoVoice = { l -> notice.value = "${l.name}の読み上げの声がスマホにありません（設定の「端末の読み上げの設定を開く」で足せます）。訳は画面で見せてください" }
+    }
+
     private var listener: Listener? = null
     /** 🎤 で聞いている間に書いていく発言 */
     private var liveTurnId: Long? = null
@@ -412,7 +417,8 @@ object Talk {
             if (speakIt && wantsSpeech(st, done.mine)) speak(ctx, done)
         } catch (e: Exception) {
             val cur = Store.get(id) ?: return
-            Store.put(cur.copy(error = e.message ?: "訳せませんでした", busy = false))
+            val msg = if (!Net.online(ctx)) "No internet / ネットにつながっていません" else e.message ?: "訳せませんでした"
+            Store.put(cur.copy(error = msg, busy = false))
         }
     }
 

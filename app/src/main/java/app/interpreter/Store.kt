@@ -57,7 +57,9 @@ object Store {
 
     fun init(ctx: Context) {
         dir = ctx.filesDir
+        // 訳している途中でアプリが閉じた発言は、🔄 で訳し直せるようにしておく
         turns.value = runCatching { readTurns(JSONArray(File(dir, "conversation.json").readText())) }.getOrDefault(emptyList())
+            .map { if (it.translation.isBlank() && it.error.isBlank()) it.copy(error = "Not translated / 訳せていません") else it }
         trash.value = runCatching {
             val a = JSONArray(File(dir, "trash.json").readText())
             (0 until a.length()).map { i ->

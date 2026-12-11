@@ -84,6 +84,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -104,6 +105,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.text.font.FontWeight
@@ -275,6 +277,13 @@ fun MainScreen(onSettings: () -> Unit) {
             pendingMic = mine
             micPermission.launch(Manifest.permission.RECORD_AUDIO)
         }
+    }
+
+    // 会話の画面を出している間は、画面を消さない。画面が消えるとアプリが止まり、全自動で聞くのも止まってしまうため
+    val view = LocalView.current
+    DisposableEffect(Unit) {
+        view.keepScreenOn = st.keepAwake
+        onDispose { view.keepScreenOn = false }
     }
 
     // 「元に戻す」はしばらくしたら消す

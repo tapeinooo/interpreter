@@ -174,7 +174,13 @@ object Ai {
         val usable = ordered(ctx, list.filter { hasKey(st, it) }.map { resolve(ctx, st, it) }.filter { it.model.isNotEmpty() || it.provider == "cloudflare" }.distinct())
         if (usable.isEmpty()) throw NoKey()
         val errors = mutableListOf<String>()
+        // つながらない（電波が悪いなど）が続いたら、ほかの AI も同じなので早めにあきらめる（待たせないため）
+        var netFails = 0
         for (c in usable) {
+            if (netFails >= 2) {
+                errors += "ネットにつながりません"
+                break
+            }
             if (!Cooldown.ok(c.key)) {
                 errors += "${c.key}: 休み中（あと${Cooldown.remainingMs(c.key) / 60_000 + 1}分）"
                 continue
@@ -193,8 +199,16 @@ object Ai {
                 // キーの間違い・モデルがないなど。しばらく使わない
                 // 支払いの設定が要る（402）：今日はもう使わない
                 if (e.code == 402) Cooldown.set(c.key, 24 * 3600_000L, e.message ?: "")
-                else if (e.code in listOf(400, 401, 403, 404)) Cooldown.set(c.key, 10 * 60_000L, e.message ?: "")
+                else if (e.code in listOf(401, 403, 404)) Cooldown.set(c.key, 10 * 60_000L, e.message ?: "")
+                // 400 はその1回の頼み方の問題のことが多い（JSON がうまく作れなかったなど）ので、短く休ませるだけ
+                else if (e.code == 400) Cooldown.set(c.key, 60_000L, e.message ?: "")
                 errors += "${c.key}: ${why(e)}"
+            } catch (e: java.io.IOException) {
+                // つながらない（名前が引けない・つなげない・つなぐ途中で時間切れ）だけを数える。返事が遅いだけのときは数えない
+                val noNet = e is java.net.UnknownHostException || e is java.net.ConnectException ||
+                    e is java.net.NoRouteToHostException || (e is java.net.SocketTimeoutException && e.message?.contains("connect", true) == true)
+                if (noNet) netFails++ else recordMs(ctx, c, System.currentTimeMillis() - t0)
+                errors += "${c.key}: ${if (noNet) "つながらない" else "時間切れ・とぎれた"}（${e.javaClass.simpleName}）"
             } catch (e: Exception) {
                 recordMs(ctx, c, System.currentTimeMillis() - t0)
                 errors += "${c.key}: ${e.message?.take(80)}"

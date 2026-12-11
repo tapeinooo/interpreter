@@ -172,7 +172,7 @@ class Listener(
                 if (lang != null) turnLoop(mic.record, lang) else autoLoop(mic.record)
             } catch (e: Throwable) {
                 dError = " ERR ${e.javaClass.simpleName}: ${e.message}"
-                main.post { onError("録音できませんでした: ${e.javaClass.simpleName} ${e.message}") }
+                main.post { onError("マイクが止まりました（${e.message}）。もう一度 🎤 を押してください") }
             } finally {
                 mic.release()
             }
@@ -190,7 +190,9 @@ class Listener(
         var told = false
         while (running) {
             val n = r.read(buf, 0, buf.size)
-            if (n <= 0) continue
+            // マイクが使えなくなった（ほかのアプリに取られたなど）：空回りしないよう止める
+            if (n < 0) throw IllegalStateException("マイクから読めません（$n）")
+            if (n == 0) continue
             w.write(buf, n)
             local?.feed(buf, n)
             val level = Mic.rms(buf, n)
@@ -311,7 +313,8 @@ class Listener(
 
         while (running) {
             val n = r.read(buf, 0, buf.size)
-            if (n <= 0) continue
+            if (n < 0) throw IllegalStateException("マイクから読めません（$n）")
+            if (n == 0) continue
             dFrames++
             if (paused()) {
                 dPaused++

@@ -26,7 +26,7 @@ object Http {
         try {
             c.requestMethod = "POST"
             c.doOutput = true
-            c.connectTimeout = 20_000
+            c.connectTimeout = 10_000
             c.readTimeout = timeoutMs
             c.setRequestProperty("Content-Type", contentType)
             c.setRequestProperty("User-Agent", UA)
