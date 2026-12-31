@@ -1117,7 +1117,6 @@ private fun MicButton(
     }
 }
 
-@Composable
 /** 訳し戻し（自分の発言だけ。伝わったかの確かめ）を小さく出す */
 @Composable
 private fun BackLine(t: Turn, side: SideColors) {
