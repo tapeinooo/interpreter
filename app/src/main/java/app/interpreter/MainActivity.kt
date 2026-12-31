@@ -95,6 +95,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.shape.CircleShape
 import android.content.Intent
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -188,11 +189,13 @@ fun AppTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = scheme, content = content)
 }
 
-/** 会話の画面だけ文字を大きく（端末の文字の大きさの設定に 1.2 倍をかける）。設定の画面はそのまま */
+/** 会話の画面だけ文字を大きく（端末の文字の大きさの設定に、選んだ倍率をかける）。設定の画面はそのまま */
 @Composable
 fun BigText(content: @Composable () -> Unit) {
     val d = LocalDensity.current
-    CompositionLocalProvider(LocalDensity provides Density(d.density, d.fontScale * 1.2f), content = content)
+    // 大きさは設定「表示」で選ぶ（ふつう 1.0・大きい 1.2・とても大きい 1.4）
+    val scale = Settings(LocalContext.current).textScale
+    CompositionLocalProvider(LocalDensity provides Density(d.density, d.fontScale * scale), content = content)
 }
 
 /** 自分と相手の色（🎤 と吹き出しでそろえる）。設定で選んだ色（はじめは自分＝青、相手＝橙） */
@@ -242,6 +245,14 @@ fun MainScreen(onSettings: () -> Unit) {
     var showPhrases by remember { mutableStateOf(st.showPhrases) }
     var keysOk by remember { mutableStateOf(Ai.hasAnyKey(st)) }
     val detectedPartner by Talk.detectedPartner.collectAsState()
+    // AI の具合（色の点）。5 秒ごとに見直す
+    var health by remember { mutableStateOf(Ai.health(ctx, st)) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(5_000)
+            health = Ai.health(ctx, st)
+        }
+    }
     var myCode by remember { mutableStateOf(st.myLang) }
     var autoLangs by remember { mutableStateOf(st.autoLangs) }
     var speakAll by remember { mutableStateOf(st.speakAll) }
@@ -368,7 +379,7 @@ fun MainScreen(onSettings: () -> Unit) {
         if (face) {
             Box(Modifier.weight(1f).fillMaxWidth().rotate(180f)) {
                 PartnerHalf(
-                    turns = turns, them = them, listening = listening, auto = auto,
+                    turns = turns, them = them, listening = listening, auto = auto, partnerAuto = partnerAuto,
                     speakingId = speaking, hold = hold, showPlay = speakAll,
                     onSpeak = { t -> Talk.speak(ctx, t) },
                     onMic = { mic(false) },
@@ -588,7 +599,24 @@ fun MainScreen(onSettings: () -> Unit) {
 
         // ── いちばん下：読み上げ・入力・画面の形・片づけ・設定 ──
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+            // AI の具合：緑＝使える・黄＝残り少ない・赤＝使えない／ネットなし・灰＝キーなし。押すとくわしく
+            val dot = when (health.level) {
+                0 -> Color(0xFF3FA34D)
+                1 -> Color(0xFFE0A800)
+                -1 -> MaterialTheme.colorScheme.outline
+                else -> Color(0xFFD9534F)
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
+                    health = Ai.health(ctx, st)
+                    Talk.notice.value = health.text
+                }.padding(end = 6.dp, top = 6.dp, bottom = 6.dp),
+            ) {
+                Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
+                Spacer(Modifier.width(4.dp))
+                Text("v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+            }
             Spacer(Modifier.weight(1f))
             if (confirmClear) {
                 // 片づける前に、その場で一度確かめる（✕ は左、✓ は右端）
@@ -644,6 +672,7 @@ private fun PartnerHalf(
     them: Lang,
     listening: Boolean?,
     auto: Boolean,
+    partnerAuto: Boolean,
     speakingId: Long?,
     hold: Boolean,
     showPlay: Boolean,
@@ -702,7 +731,7 @@ private fun PartnerHalf(
             Text("Auto: just speak.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(vertical = 8.dp))
         } else {
             MicButton(
-                mine = false, label = "Speak", sub = if (hold) "Hold" else them.self,
+                mine = false, label = "Speak", sub = if (hold) "Hold" else if (partnerAuto) "Any language" else them.self,
                 active = listening == false, other = listening == true,
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp), hold = hold, onRelease = onRelease,
             ) { onMic() }

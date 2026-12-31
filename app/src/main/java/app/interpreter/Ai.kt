@@ -170,9 +170,12 @@ object Ai {
         return "今日 $n 回$r$audio"
     }
 
-    private fun <T> firstOk(ctx: Context, st: Settings, list: List<Cand>, call: (Cand) -> T): Pair<T, Cand> {
+    private fun <T> firstOk(ctx: Context, st: Settings, list: List<Cand>, what: String = "AI", call: (Cand) -> T): Pair<T, Cand> {
         val usable = ordered(ctx, list.filter { hasKey(st, it) }.map { resolve(ctx, st, it) }.filter { it.model.isNotEmpty() || it.provider == "cloudflare" }.distinct())
-        if (usable.isEmpty()) throw NoKey()
+        if (usable.isEmpty()) {
+            AppLog.add(what, "使える AI がない（キーなし）")
+            throw NoKey()
+        }
         val errors = mutableListOf<String>()
         // つながらない（電波が悪いなど）が続いたら、ほかの AI も同じなので早めにあきらめる（待たせないため）
         var netFails = 0
@@ -191,6 +194,7 @@ object Ai {
                 val r = call(c)
                 recordMs(ctx, c, System.currentTimeMillis() - t0)
                 recordUse(ctx, c, audioSec.get() ?: 0.0)
+                AppLog.add(what, "OK ${c.key}（${System.currentTimeMillis() - t0}ms）")
                 return r to c
             } catch (e: RateLimited) {
                 Cooldown.set(c.key, e.waitMs, e.message ?: "")
@@ -214,6 +218,8 @@ object Ai {
                 errors += "${c.key}: ${e.message?.take(80)}"
             }
         }
+        errors.forEach { AppLog.add(what, "だめ $it") }
+        AppLog.add(what, "全部だめ（${usable.size} 個）")
         throw Exception("AI が使えませんでした\n" + errors.joinToString("\n"))
     }
 
@@ -258,7 +264,7 @@ Answer only with JSON: {"translation": "..."}
             if (ctxText.isNotBlank()) append("Conversation so far (for context only):\n").append(ctxText).append("\n\n")
             append("Translate this from ${from.english} into ${to.english}:\n").append(text)
         }
-        val (out, _) = firstOk(ctx, st, Cand.parse(st.chatModels)) { c ->
+        val (out, _) = firstOk(ctx, st, Cand.parse(st.chatModels), "訳") { c ->
             val r = json(chatOnce(st, c, system, user)).optString("translation").trim()
             if (r.isEmpty()) throw Exception("訳が空でした")
             r
@@ -276,13 +282,38 @@ You translate short set phrases from ${from.english} into ${to.english} for a fa
 Answer only with JSON: {"translations": ["...", "..."]}
 """.trim()
         val user = texts.mapIndexed { i, t -> "${i + 1}. $t" }.joinToString("\n")
-        val (out, _) = firstOk(ctx, st, Cand.parse(st.chatModels)) { c ->
+        val (out, _) = firstOk(ctx, st, Cand.parse(st.chatModels), "ひとこと") { c ->
             val arr = json(chatOnce(st, c, system, user)).optJSONArray("translations") ?: throw Exception("訳が空でした")
             val list = (0 until arr.length()).map { arr.optString(it).trim() }
             if (list.size != texts.size || list.any { it.isEmpty() }) throw Exception("訳の数が合いません")
             list
         }
         return out
+    }
+
+    /** AI の具合（会話の画面の色の点）。0＝使える、1＝残り少ない、2＝使えない、3＝ネットなし、-1＝キーなし */
+    data class Health(val level: Int, val text: String)
+
+    /**
+     * いま使える訳・聞き取りの AI の数から、具合を見る（ネットには出ない。休み中かどうかとキーだけで見る）。
+     * 訳が 3 つ以上・聞き取りが 1 つ以上なら「使える」、どちらかが少なければ「残り少ない」、訳が 0 なら「使えない」。
+     */
+    fun health(ctx: Context, st: Settings): Health {
+        if (!hasAnyKey(st)) return Health(-1, "AI のキーが入っていません（⚙ →「最初の設定」）")
+        if (!Net.online(ctx)) return Health(3, "ネットにつながっていません。訳と AI の聞き取りは使えません（覚えたひとことは出せます）")
+        fun ready(list: List<Cand>) = list.filter { hasKey(st, it) }
+            .map { resolve(ctx, st, it, fetch = false) }
+            .filter { it.model.isNotEmpty() || it.provider == "cloudflare" }
+            .distinct()
+            .partition { Cooldown.ok(it.key) }
+        val (chatOk, chatRest) = ready(Cand.parse(st.chatModels))
+        val (sttOk, sttRest) = ready(Cand.parse(st.sttModels))
+        val detail = "訳に使える AI ${chatOk.size} 個（休み中 ${chatRest.size}）・聞き取り ${sttOk.size} 個（休み中 ${sttRest.size}）"
+        return when {
+            chatOk.isEmpty() -> Health(2, "AI が使えません（どれも休み中）。$detail。しばらくすると戻ります")
+            chatOk.size < 3 || sttOk.isEmpty() -> Health(1, "AI が残り少なくなっています。$detail")
+            else -> Health(0, "AI は使えます。$detail")
+        }
     }
 
     /** キーが 1 つでも入っているか */
@@ -316,7 +347,7 @@ For each, give the reply in ${me.english} ("mine") and the same meaning in ${the
 Answer only with JSON: {"replies": [{"mine": "...", "theirs": "..."}]}
 """.trim()
         val user = "Conversation:\n" + history(recent, st, 12)
-        val (out, _) = firstOk(ctx, st, Cand.parse(st.chatModels)) { c ->
+        val (out, _) = firstOk(ctx, st, Cand.parse(st.chatModels), "返事の案") { c ->
             val arr: JSONArray = json(chatOnce(st, c, system, user)).optJSONArray("replies") ?: throw Exception("案が空でした")
             val rs = (0 until arr.length()).mapNotNull { i ->
                 val o = arr.optJSONObject(i) ?: return@mapNotNull null
@@ -340,7 +371,7 @@ Answer only with JSON: {"replies": [{"mine": "...", "theirs": "..."}]}
     fun transcribe(ctx: Context, st: Settings, wav: File, lang: Lang?): Pair<String, String> {
         audioSec.set(maxOf(10.0, (wav.length() - 44) / 2.0 / SAMPLE_RATE))
         val out = try {
-            firstOk(ctx, st, Cand.parse(st.sttModels)) { c ->
+            firstOk(ctx, st, Cand.parse(st.sttModels), "聞き取り") { c ->
                 val code = lang?.whisper ?: ""
                 when (c.provider) {
                     "groq" -> Groq.transcribe(st.groqKey, c.model, wav, code, "", 30_000)

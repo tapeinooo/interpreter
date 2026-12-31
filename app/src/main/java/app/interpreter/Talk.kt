@@ -57,6 +57,8 @@ object Talk {
     val suggestions = MutableStateFlow<Map<Long, Suggest>>(emptyMap())
 
     init {
+        // 知らせ（エラーなど）は記録にも残す
+        scope.launch { notice.collect { if (it.isNotEmpty()) AppLog.add("知らせ", it) } }
         Speaker.onMuted = { notice.value = "音量が 0 なので、読み上げが聞こえません（スマホの音量を上げてください）" }
         Speaker.onNoVoice = { l -> notice.value = "${l.name}の読み上げの声がスマホにありません（設定の「端末の読み上げの設定を開く」で足せます）。訳は画面で見せてください" }
     }
@@ -108,6 +110,7 @@ object Talk {
         if (l.start()) {
             listener = l
             listening.value = mine
+            AppLog.add("🎤", "開始 ${if (mine) "自分" else "相手"} ${from.code}${if (!mine && st.partnerAuto) "（おまかせ）" else ""}")
         }
     }
 
@@ -188,6 +191,7 @@ object Talk {
     /** 話し終わった：聞き直して、全体を訳し直す（区切りごとの訳の修正） */
     private fun heard(ctx: Context, mine: Boolean, r: Listener.Result, liveId: Long?) {
         val st = Settings(ctx)
+        AppLog.add("🎤", "終わり ${"%.1f".format(r.seconds)}秒・端末の文字 ${r.text.length}字・声の高さ ${r.pitch.toInt()}Hz")
         val (from, to) = langs(st, mine)
         // 相手の言語が「おまかせ」：AI に言語ごと当ててもらう
         val detect = !mine && st.partnerAuto
@@ -294,11 +298,13 @@ object Talk {
             listener = l
             auto.value = true
             autoStatus.value = ""
+            AppLog.add("全自動", "開始 ${st.autoLangs.joinToString(",")}")
         }
     }
 
     fun stopAuto() {
         if (!auto.value) return
+        AppLog.add("全自動", "止めた")
         listener?.cancel()
         listener = null
         auto.value = false
@@ -363,6 +369,7 @@ object Talk {
                         }
                     }
                     wav.delete()
+                    AppLog.add("全自動", "かたまり ${"%.1f".format(secs)}秒 → ${text.length}字・言語 ${code.ifEmpty { "?" }}")
                     if (ghost(text, secs)) {
                         autoStatus.value = "skipped"
                         return@withLock

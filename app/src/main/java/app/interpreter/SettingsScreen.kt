@@ -243,6 +243,16 @@ private fun DisplayTab() {
     val ctx = LocalContext.current
     val st = remember { Settings(ctx) }
 
+    Heading("文字の大きさ（会話の画面）")
+    var scale by remember { mutableStateOf(st.textScale) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(1.0f to "ふつう", 1.2f to "大きい", 1.4f to "とても大きい").forEach { (v, name) ->
+            FilterChip(selected = scale == v, onClick = { scale = v; st.textScale = v }, label = { Text(name) })
+        }
+    }
+    Text("設定の画面の大きさは変わりません。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+
+    HorizontalDivider()
     Heading("画面の形")
     var face by remember { mutableStateOf(st.faceToFace) }
     Toggle("向かい合わせ", "上半分を逆さにして相手に向けます。机に置いて向かい合うとき。会話の画面の下の ⟲ でも切り替えられます", face) { face = it; st.faceToFace = it }
@@ -591,6 +601,42 @@ private fun SetupTab(advanced: Boolean, onAdvanced: (Boolean) -> Unit) {
         "読み上げの声が足りないときは、ここで声のデータを入れてください。",
         style = MaterialTheme.typography.bodySmall,
     )
+
+    HorizontalDivider()
+    Heading("不具合の記録")
+    Text(
+        "うまく動かないとき、ここの記録を写して、直す人に貼ってください。どの AI を使ったか・断られた理由・エラーだけを残します（話した文・訳・キーは残しません）。",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    var logCount by remember { mutableIntStateOf(AppLog.count()) }
+    var confirmClearLog by remember { mutableStateOf(false) }
+    var copied by remember { mutableStateOf(false) }
+    Text("記録 $logCount 行", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OutlinedButton(onClick = {
+            ctx.getSystemService(android.content.ClipboardManager::class.java)
+                ?.setPrimaryClip(android.content.ClipData.newPlainText("不具合の記録", AppLog.report(ctx)))
+            copied = true
+        }) {
+            Icon(Icons.Filled.ContentCopy, null, Modifier.size(16.dp))
+            Text(if (copied) "  写しました" else "  記録を写す")
+        }
+        Spacer(Modifier.weight(1f))
+        // 消す前に、その場で一度確かめる（✕ は左、✓ は右端）
+        if (confirmClearLog) {
+            Text("消す？", style = MaterialTheme.typography.bodySmall)
+            IconButton(onClick = { confirmClearLog = false }) { Icon(Icons.Filled.Close, "やめる") }
+            IconButton(onClick = { AppLog.clear(); logCount = 0; confirmClearLog = false }) { Icon(Icons.Filled.Check, "消す", tint = MaterialTheme.colorScheme.error) }
+        } else {
+            TextButton(onClick = { confirmClearLog = true }, enabled = logCount > 0) { Text("記録を消す") }
+        }
+    }
+    // 最近の分だけ、その場で見られる（選んで写せる）
+    if (logCount > 0) {
+        SelectionContainer {
+            Text(AppLog.recent(15).joinToString("\n"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+        }
+    }
 
     HorizontalDivider()
     Toggle(
