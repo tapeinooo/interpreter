@@ -459,7 +459,7 @@ object Talk {
     fun edit(ctx: Context, id: Long, text: String) {
         val t = Store.get(id) ?: return
         if (text.isBlank()) return
-        Store.put(t.copy(source = text.trim(), translation = "", error = "", busy = true))
+        Store.put(t.copy(source = text.trim(), translation = "", back = "", error = "", busy = true))
         scope.launch { translate(ctx, id) }
     }
 
@@ -474,10 +474,12 @@ object Talk {
         val t = Store.get(id) ?: return
         val before = Store.turns.value.takeWhile { it.id != id }.filter { !it.busy }
         try {
-            val out = withContext(Dispatchers.IO) {
-                Ai.translate(ctx, st, t.source, Langs.of(t.srcLang), Langs.of(t.dstLang), before)
+            // 自分の言葉で、訳し戻しが ON なら、訳と一緒に訳し戻しも頼む（1 回の頼みごとで）
+            val withBack = t.mine && st.backCheck && t.srcLang != t.dstLang
+            val (out, back) = withContext(Dispatchers.IO) {
+                Ai.translateFull(ctx, st, t.source, Langs.of(t.srcLang), Langs.of(t.dstLang), before, withBack)
             }
-            val done = (Store.get(id) ?: return).copy(translation = out, error = "", busy = false)
+            val done = (Store.get(id) ?: return).copy(translation = out, back = back, error = "", busy = false)
             Store.put(done)
             if (speakIt && wantsSpeech(st, done.mine)) speak(ctx, done)
         } catch (e: Exception) {

@@ -95,6 +95,9 @@ class Settings(context: Context) {
     /** 文字の入力欄を出す（ふだんは隠す） */
     var showInput by bool("showInput", false)
 
+    /** 訳し戻し：自分の言葉の訳を、もう一度自分の言語に戻して小さく出す（伝わったかの確かめ） */
+    var backCheck by bool("backCheck", false)
+
     // ── 読み上げ ──
     /** 自動の読み上げ全体の ON/OFF（会話の画面の 🔊 で切り替える） */
     var speakAll by bool("speakAll", true)

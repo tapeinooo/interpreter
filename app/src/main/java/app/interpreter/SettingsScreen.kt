@@ -162,6 +162,15 @@ private fun CommonTab() {
     Toggle("相手の言葉を${me.name}で読み上げる", "訳ができたらすぐ", speakPartner) { speakPartner = it; st.speakPartner = it }
 
     HorizontalDivider()
+    Heading("訳の確かめ")
+    var back by remember { mutableStateOf(st.backCheck) }
+    Toggle(
+        "訳し戻しを出す",
+        "自分の言葉の訳を、もう一度日本語に戻して吹き出しに小さく出します（↩）。意味が変わっていないか確かめられます。訳と一緒に頼むので、AI の回数は増えません",
+        back,
+    ) { back = it; st.backCheck = it }
+
+    HorizontalDivider()
     Heading("聞き取り")
     var hold by remember { mutableStateOf(st.holdToTalk) }
     Toggle("🎤 は押している間だけ聞く", "押したまま話し、離すと訳します。周りがうるさい所で区切りが安定します", hold) { hold = it; st.holdToTalk = it }
@@ -484,13 +493,13 @@ private fun TrashTab() {
     val trash by Store.trash.collectAsState()
     var confirm by remember { mutableStateOf<Trashed?>(null) }
     val fmt = remember { SimpleDateFormat("M/d HH:mm", Locale.JAPAN) }
-    Text("片づけた会話は 30 日ここに残ります。↺ で戻せます。", style = MaterialTheme.typography.bodySmall)
+    Text("会話の一覧から消した会話は、30 日ここに残ります。↺ で会話の一覧に戻せます。", style = MaterialTheme.typography.bodySmall)
     if (trash.isEmpty()) Text("空です", color = MaterialTheme.colorScheme.outline)
     trash.forEach { c ->
         Card(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 12.dp)) {
                 Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                    Text("${fmt.format(Date(c.turns.firstOrNull()?.time ?: c.trashedAt))}・${c.turns.size} 件", style = MaterialTheme.typography.labelMedium)
+                    Text(c.title.ifBlank { Store.autoTitle(c.turns) } + "・${c.turns.size} 件", style = MaterialTheme.typography.labelMedium)
                     Text(c.turns.firstOrNull()?.source.orEmpty(), maxLines = 1, style = MaterialTheme.typography.bodySmall)
                 }
                 if (confirm === c) {

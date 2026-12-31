@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Keyboard
@@ -134,17 +135,29 @@ class MainActivity : ComponentActivity() {
             AppTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     var settings by remember { mutableStateOf(false) }
+                    var history by remember { mutableStateOf(false) }
                     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-                        if (settings) {
-                            BackHandler { settings = false }
-                            SettingsScreen(onBack = { settings = false })
-                        } else {
-                            BigText {
-                                MainScreen(onSettings = {
-                                    // 設定でマイクを試せるよう、聞くのは止める
-                                    Talk.cancelListening()
-                                    settings = true
-                                })
+                        when {
+                            settings -> {
+                                BackHandler { settings = false }
+                                SettingsScreen(onBack = { settings = false })
+                            }
+                            history -> {
+                                BackHandler { history = false }
+                                HistoryScreen(onBack = { history = false })
+                            }
+                            else -> BigText {
+                                MainScreen(
+                                    onSettings = {
+                                        // 設定でマイクを試せるよう、聞くのは止める
+                                        Talk.cancelListening()
+                                        settings = true
+                                    },
+                                    onHistory = {
+                                        Talk.cancelListening()
+                                        history = true
+                                    },
+                                )
                             }
                         }
                     }
@@ -224,7 +237,7 @@ private fun copy(ctx: Context, text: String) {
 private data class Undo(val label: String, val action: () -> Unit)
 
 @Composable
-fun MainScreen(onSettings: () -> Unit) {
+fun MainScreen(onSettings: () -> Unit, onHistory: () -> Unit) {
     val ctx = LocalContext.current
     val st = remember { Settings(ctx) }
     val turns by Store.turns.collectAsState()
@@ -264,7 +277,6 @@ fun MainScreen(onSettings: () -> Unit) {
     var typedMine by remember { mutableStateOf(true) }
     var editingId by remember { mutableStateOf<Long?>(null) }
     var openId by remember { mutableStateOf<Long?>(null) }
-    var confirmClear by remember { mutableStateOf(false) }
     var undo by remember { mutableStateOf<Undo?>(null) }
     var pendingMic by remember { mutableStateOf<Boolean?>(null) }
 
@@ -307,6 +319,14 @@ fun MainScreen(onSettings: () -> Unit) {
     DisposableEffect(Unit) {
         view.keepScreenOn = st.keepAwake
         onDispose { view.keepScreenOn = false }
+    }
+
+    // 会話の一覧で「新しい会話」にしたら、ここに「元に戻す」を出す
+    val justSaved by Store.justSaved.collectAsState()
+    LaunchedEffect(justSaved) {
+        val saved = justSaved ?: return@LaunchedEffect
+        undo = Undo("いまの会話を一覧に残して、新しい会話にしました") { Store.open(saved) }
+        Store.justSaved.value = null
     }
 
     // 「元に戻す」はしばらくしたら消す
@@ -618,17 +638,7 @@ fun MainScreen(onSettings: () -> Unit) {
                 Text("v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
             }
             Spacer(Modifier.weight(1f))
-            if (confirmClear) {
-                // 片づける前に、その場で一度確かめる（✕ は左、✓ は右端）
-                Text("片づける？", style = MaterialTheme.typography.bodySmall)
-                IconButton(onClick = { confirmClear = false }) { Icon(Icons.Filled.Close, "やめる") }
-                IconButton(onClick = {
-                    confirmClear = false
-                    Store.clearToTrash()
-                    Talk.suggestions.value = emptyMap()
-                    undo = Undo("ゴミ箱に入れました") { Store.trash.value.firstOrNull()?.let { Store.restore(it) } }
-                }) { Icon(Icons.Filled.Check, "片づける", tint = MaterialTheme.colorScheme.primary) }
-            } else {
+            run {
                 // 自動の読み上げ ON/OFF
                 IconButton(onClick = {
                     speakAll = !speakAll
@@ -653,8 +663,9 @@ fun MainScreen(onSettings: () -> Unit) {
                 IconButton(onClick = { st.faceToFace = !face; layoutTick++ }, modifier = Modifier.size(44.dp)) {
                     Icon(Icons.Filled.ScreenRotation, "向かい合わせ", tint = if (face) MaterialTheme.colorScheme.primary else LocalContentColor.current)
                 }
-                IconButton(onClick = { confirmClear = true }, enabled = turns.isNotEmpty(), modifier = Modifier.size(44.dp)) {
-                    Icon(Icons.Filled.DeleteSweep, "会話を片づける")
+                // 会話の一覧（新しい会話にする・前の会話を開く）
+                IconButton(onClick = onHistory, modifier = Modifier.size(44.dp)) {
+                    Icon(Icons.Filled.History, "会話の一覧")
                 }
                 IconButton(onClick = onSettings, modifier = Modifier.size(44.dp)) { Icon(Icons.Filled.Settings, "設定") }
             }
@@ -1107,6 +1118,20 @@ private fun MicButton(
 }
 
 @Composable
+/** 訳し戻し（自分の発言だけ。伝わったかの確かめ）を小さく出す */
+@Composable
+private fun BackLine(t: Turn, side: SideColors) {
+    if (!t.mine || t.back.isBlank()) return
+    Text(
+        "↩ ${t.back}",
+        style = MaterialTheme.typography.bodySmall,
+        fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+        color = side.onBubble.copy(alpha = 0.6f),
+        modifier = Modifier.padding(top = 2.dp),
+    )
+}
+
+@Composable
 private fun TurnItem(
     t: Turn,
     /** 向かい合わせ：自分の言語で読めるように出す（自分の発言は元の文を大きく） */
@@ -1141,6 +1166,7 @@ private fun TurnItem(
                 if (reader && t.mine) {
                     // 向かい合わせ：自分の発言は、自分の言語（元の文）だけ。狭いので訳は出さない
                     Text(t.source.ifBlank { "…" }, style = MaterialTheme.typography.titleLarge)
+                    BackLine(t, side)
                 } else {
                 // 向かい合わせでは、相手の発言も訳だけ（原文は出さない）
                 if (!reader) Text(
@@ -1164,7 +1190,10 @@ private fun TurnItem(
                         Text(t.error.lines().first(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f, fill = false))
                         IconButton(onClick = onRetry) { Icon(Icons.Filled.Refresh, "Retry") }
                     }
-                    else -> Text(t.translation, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 2.dp))
+                    else -> Column {
+                        Text(t.translation, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 2.dp))
+                        BackLine(t, side)
+                    }
                 }
                 }
                 // ボタンは吹き出しが寄っている側に（自分は右、相手は左）。よく使う 🔊 をいちばん端に

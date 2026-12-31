@@ -250,14 +250,26 @@ object Ai {
     }
 
     /** text を from から to に訳す。recent は前後の流れ（言葉の選び方の手がかり） */
-    fun translate(ctx: Context, st: Settings, text: String, from: Lang, to: Lang, recent: List<Turn>): String {
+    fun translate(ctx: Context, st: Settings, text: String, from: Lang, to: Lang, recent: List<Turn>): String =
+        translateFull(ctx, st, text, from, to, recent, withBack = false).first
+
+    /**
+     * 訳と、訳し戻し（withBack のとき）を 1 回の頼みごとで作る。
+     * 訳し戻しは、訳した文をもう一度 from の言語に直訳したもの。意味が変わっていないか、話した人が確かめるため。
+     * 返すのは（訳, 訳し戻し）。訳し戻しを頼まないときや、返ってこなかったときは ""。
+     */
+    fun translateFull(ctx: Context, st: Settings, text: String, from: Lang, to: Lang, recent: List<Turn>, withBack: Boolean): Pair<String, String> {
+        val back = if (withBack) {
+            "\n- Also give \"back\": a literal translation of your ${to.english} translation back into ${from.english}, so the speaker can check that the meaning was kept."
+        } else ""
+        val shape = if (withBack) "{\"translation\": \"...\", \"back\": \"...\"}" else "{\"translation\": \"...\"}"
         val system = """
 You are a skilled live interpreter between ${from.english} and ${to.english}.
 Translate the given utterance from ${from.english} into ${to.english}.
 - Keep the meaning, tone and level of politeness. Use natural spoken language.
 - The text may come from speech recognition and contain mistakes; infer what was meant.
-- Do not add explanations.
-Answer only with JSON: {"translation": "..."}
+- Do not add explanations.$back
+Answer only with JSON: $shape
 """.trim()
         val ctxText = history(recent, st)
         val user = buildString {
@@ -265,9 +277,10 @@ Answer only with JSON: {"translation": "..."}
             append("Translate this from ${from.english} into ${to.english}:\n").append(text)
         }
         val (out, _) = firstOk(ctx, st, Cand.parse(st.chatModels), "訳") { c ->
-            val r = json(chatOnce(st, c, system, user)).optString("translation").trim()
+            val j = json(chatOnce(st, c, system, user))
+            val r = j.optString("translation").trim()
             if (r.isEmpty()) throw Exception("訳が空でした")
-            r
+            r to j.optString("back").trim()
         }
         return out
     }
