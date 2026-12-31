@@ -95,6 +95,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import android.content.Intent
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.material.icons.filled.ChatBubbleOutline
+import androidx.compose.material3.AssistChip
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
@@ -230,6 +238,10 @@ fun MainScreen(onSettings: () -> Unit) {
     val speaking by Speaker.speaking.collectAsState()
 
     var partnerCode by remember { mutableStateOf(st.partnerLang) }
+    var partnerAuto by remember { mutableStateOf(st.partnerAuto) }
+    var showPhrases by remember { mutableStateOf(st.showPhrases) }
+    var keysOk by remember { mutableStateOf(Ai.hasAnyKey(st)) }
+    val detectedPartner by Talk.detectedPartner.collectAsState()
     var myCode by remember { mutableStateOf(st.myLang) }
     var autoLangs by remember { mutableStateOf(st.autoLangs) }
     var speakAll by remember { mutableStateOf(st.speakAll) }
@@ -321,7 +333,26 @@ fun MainScreen(onSettings: () -> Unit) {
     val pickThem: (String) -> Unit = { code ->
         partnerCode = code
         st.partnerLang = code
+        partnerAuto = false
+        st.partnerAuto = false
         autoLangs = st.autoLangs
+    }
+    // 相手の言語を「おまかせ」に（相手が話した最初の言葉で当てる）
+    val pickThemAuto: () -> Unit = {
+        partnerAuto = true
+        st.partnerAuto = true
+    }
+    // 「おまかせ」で言語が当たったら、札を切り替える
+    LaunchedEffect(detectedPartner) {
+        val d = detectedPartner ?: return@LaunchedEffect
+        partnerCode = d
+        partnerAuto = false
+        autoLangs = st.autoLangs
+        Talk.detectedPartner.value = null
+    }
+    // ひとことの並びを開いたとき・相手の言語が変わったとき：まだ訳していないものを前もって訳しておく
+    LaunchedEffect(showPhrases, partnerCode) {
+        if (showPhrases && keysOk) Talk.preparePhrases(ctx)
     }
     val pickMe: (String) -> Unit = { code ->
         myCode = code
@@ -347,7 +378,7 @@ fun MainScreen(onSettings: () -> Unit) {
             // ── まん中：言語ごとに1行。その場の文字と言語の札（どちらも、その人から見て右に札） ──
             HorizontalDivider(thickness = 2.dp, modifier = Modifier.padding(vertical = 2.dp))
             Box(Modifier.fillMaxWidth().rotate(180f)) {
-                LiveRow(them, mine = false, text = liveThem, exclude = me.code, icon = statusIcon, onPick = pickThem)
+                LiveRow(them, mine = false, text = liveThem, exclude = me.code, icon = statusIcon, onPick = pickThem, auto = partnerAuto, onAuto = pickThemAuto)
             }
             if (listening != null || auto) {
                 LinearProgressIndicator(progress = { level }, modifier = Modifier.fillMaxWidth().height(2.dp))
@@ -358,7 +389,10 @@ fun MainScreen(onSettings: () -> Unit) {
 
         // ── 会話（新しいものが下） ──
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (turns.isEmpty()) {
+            if (!keysOk) {
+                // はじめての設定：キーが 1 つもないときは、ここで案内する（別の窓は開かない）
+                SetupCard(st) { keysOk = true }
+            } else if (turns.isEmpty()) {
                 Text(
                     "Tap 🎤 and speak.",
                     style = MaterialTheme.typography.bodyLarge,
@@ -366,7 +400,7 @@ fun MainScreen(onSettings: () -> Unit) {
                     modifier = Modifier.align(Alignment.Center).padding(16.dp),
                 )
             }
-            LazyColumn(
+            if (keysOk) LazyColumn(
                 state = listState,
                 reverseLayout = true,
                 modifier = Modifier.fillMaxSize(),
@@ -482,6 +516,21 @@ fun MainScreen(onSettings: () -> Unit) {
             }) { Icon(Icons.Filled.Check, "Translate", tint = if (input.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline) }
         }
 
+        // ── よく使うひとこと（💬 で出し入れ。押すと自分の発言として相手の言語で出して読み上げる） ──
+        if (showPhrases) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp),
+            ) {
+                st.phrases.forEach { p ->
+                    AssistChip(
+                        onClick = { Talk.sayPhrase(ctx, p) },
+                        label = { Text(p, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp)) },
+                    )
+                }
+            }
+        }
+
         // ── 言語：それぞれの 🎤 の上に、その言語を出す（押すと選べる。向かい合わせでは、まん中の行に） ──
         if (!face) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
             val toggleAutoLang: (String, Boolean) -> Unit = { code, on -> st.setAutoLang(code, on); autoLangs = st.autoLangs }
@@ -497,7 +546,7 @@ fun MainScreen(onSettings: () -> Unit) {
                 Spacer(Modifier.width(8.dp))
                 AutoLangChip(autoLangs, me.code, them.code, toggleAutoLang)
             } else {
-                LangPill(them, mine = false, exclude = me.code, onPick = pickThem)
+                LangPill(them, mine = false, exclude = me.code, onPick = pickThem, auto = partnerAuto, onAuto = pickThemAuto)
                 Spacer(Modifier.weight(1f))
                 // まん中：全自動で聞く言語（Auto の上。押すと選べる）
                 AutoLangChip(autoLangs, me.code, them.code, toggleAutoLang)
@@ -520,7 +569,7 @@ fun MainScreen(onSettings: () -> Unit) {
                 // 相手は左、自分は右（吹き出しと同じ側）。まん中は全自動
                 if (!face) {
                     MicButton(
-                        mine = false, label = "Speak", sub = if (hold) "Hold" else them.self, active = listening == false, other = listening == true,
+                        mine = false, label = "Speak", sub = if (hold) "Hold" else if (partnerAuto) "Any language" else them.self, active = listening == false, other = listening == true,
                         modifier = Modifier.weight(1f), hold = hold, onRelease = { Talk.stopListening(ctx) },
                     ) { mic(false) }
                 }
@@ -557,25 +606,29 @@ fun MainScreen(onSettings: () -> Unit) {
                     speakAll = !speakAll
                     st.speakAll = speakAll
                     if (!speakAll) Speaker.stop()
-                }) {
+                }, modifier = Modifier.size(44.dp)) {
                     Icon(
                         if (speakAll) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
                         if (speakAll) "読み上げ ON" else "読み上げ OFF",
                         tint = if (speakAll) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                     )
                 }
+                // よく使うひとことを出す・隠す
+                IconButton(onClick = { showPhrases = !showPhrases; st.showPhrases = showPhrases }, modifier = Modifier.size(44.dp)) {
+                    Icon(Icons.Filled.ChatBubbleOutline, "よく使うひとこと", tint = if (showPhrases) MaterialTheme.colorScheme.primary else LocalContentColor.current)
+                }
                 // 文字の入力欄を出す・隠す
-                IconButton(onClick = { showInput = !showInput; st.showInput = showInput }) {
+                IconButton(onClick = { showInput = !showInput; st.showInput = showInput }, modifier = Modifier.size(44.dp)) {
                     Icon(Icons.Filled.Keyboard, "文字で入れる", tint = if (showInput) MaterialTheme.colorScheme.primary else LocalContentColor.current)
                 }
                 // ふつう ⇄ 向かい合わせ
-                IconButton(onClick = { st.faceToFace = !face; layoutTick++ }) {
+                IconButton(onClick = { st.faceToFace = !face; layoutTick++ }, modifier = Modifier.size(44.dp)) {
                     Icon(Icons.Filled.ScreenRotation, "向かい合わせ", tint = if (face) MaterialTheme.colorScheme.primary else LocalContentColor.current)
                 }
-                IconButton(onClick = { confirmClear = true }, enabled = turns.isNotEmpty()) {
+                IconButton(onClick = { confirmClear = true }, enabled = turns.isNotEmpty(), modifier = Modifier.size(44.dp)) {
                     Icon(Icons.Filled.DeleteSweep, "会話を片づける")
                 }
-                IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, "設定") }
+                IconButton(onClick = onSettings, modifier = Modifier.size(44.dp)) { Icon(Icons.Filled.Settings, "設定") }
             }
         }
     }
@@ -696,9 +749,80 @@ private fun BigView(t: Turn, onClose: () -> Unit) {
     }
 }
 
+/**
+ * はじめての設定の案内（キーが 1 つもないとき、会話の場所に出す）。
+ * Gemini のキー 1 つで、訳も聞き取りも使える。その場で貼って、✓ で確かめる。
+ */
+@Composable
+private fun SetupCard(st: Settings, onReady: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var key by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf("") }
+    var ok by remember { mutableStateOf(false) }
+    val url = Settings.SIGNUP["gemini"] ?: ""
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("はじめに：AI のキーを 1 つ入れてください", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(
+            "Gemini（Google）のキー 1 つで、訳も聞き取りも使えます。無料で、クレジットカードの登録は要りません。キーはこのスマホの中だけに保存します。",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Text("① キーを作る", style = MaterialTheme.typography.labelLarge)
+        OutlinedButton(onClick = {
+            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }) { Text("キーを作るページを開く") }
+        Text("Google にログインして「API キーを作成」を押し、できたキーを写してください。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+        Text("② キーを貼って ✓", style = MaterialTheme.typography.labelLarge)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = key,
+                onValueChange = { key = it.trim(); result = "" },
+                singleLine = true,
+                placeholder = { Text("ここに貼る") },
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.weight(1f),
+            )
+            if (key.isNotEmpty()) IconButton(onClick = { key = ""; result = "" }) { Icon(Icons.Filled.Close, "消す") }
+            IconButton(enabled = key.isNotBlank() && !busy, onClick = {
+                st.geminiKey = key
+                scope.launch {
+                    busy = true
+                    result = "確かめています…"
+                    val (good, msg) = withContext(Dispatchers.IO) { Ai.quickCheck(ctx, st, "gemini") }
+                    ok = good
+                    result = msg
+                    busy = false
+                    if (good) {
+                        delay(1_200)
+                        onReady()
+                    }
+                }
+            }) {
+                if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                else Icon(Icons.Filled.Check, "保存して確かめる", tint = if (key.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
+            }
+        }
+        if (result.isNotEmpty()) {
+            Text(result, style = MaterialTheme.typography.bodyMedium, color = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+        }
+        Text(
+            "Groq・Cloudflare など、ほかのキーも入れると、速く・たくさん使えます（⚙ →「最初の設定」）。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.outline,
+        )
+    }
+}
+
 /** 向かい合わせのまん中の1行：その言語のその場の文字と、言語の札（右はし） */
 @Composable
-private fun LiveRow(lang: Lang, mine: Boolean, text: String, exclude: String, icon: @Composable () -> Unit, onPick: (String) -> Unit) {
+private fun LiveRow(
+    lang: Lang, mine: Boolean, text: String, exclude: String, icon: @Composable () -> Unit, onPick: (String) -> Unit,
+    auto: Boolean = false, onAuto: (() -> Unit)? = null,
+) {
     val c = sideColors(mine)
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -713,13 +837,13 @@ private fun LiveRow(lang: Lang, mine: Boolean, text: String, exclude: String, ic
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        LangPill(lang, mine = mine, exclude = exclude, onPick = onPick)
+        LangPill(lang, mine = mine, exclude = exclude, onPick = onPick, auto = auto, onAuto = onAuto)
     }
 }
 
 /** 言語の札（その人の色）。押すと、その場に一覧が出て選べる */
 @Composable
-private fun LangPill(lang: Lang, mine: Boolean, exclude: String, onPick: (String) -> Unit) {
+private fun LangPill(lang: Lang, mine: Boolean, exclude: String, onPick: (String) -> Unit, auto: Boolean = false, onAuto: (() -> Unit)? = null) {
     var open by remember { mutableStateOf(false) }
     val c = sideColors(mine)
     val shape = RoundedCornerShape(50)
@@ -733,15 +857,29 @@ private fun LangPill(lang: Lang, mine: Boolean, exclude: String, onPick: (String
                 .clickable { open = true }
                 .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         ) {
-            Text(lang.self, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = c.onBubble)
+            Text(if (auto) "? Any language" else lang.self, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = c.onBubble)
             Icon(Icons.Filled.ArrowDropDown, "言語を選ぶ", tint = c.onBubble)
         }
         // 高さはほどほどにして、あとは中でスクロール。組ごとに見出し
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 420.dp)) {
+            // 相手の言語だけ：「おまかせ」（相手が最初に話した言葉で、AI が言語を当てる）
+            if (onAuto != null) {
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text("おまかせ（話した言語を当てる）")
+                            Text("相手が 🎤 で話すと、言語を当てて切り替えます", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+                        }
+                    },
+                    trailingIcon = { if (auto) Icon(Icons.Filled.Check, null) },
+                    onClick = { open = false; onAuto() },
+                )
+                HorizontalDivider()
+            }
             LangGroups(Langs.all.filter { it.code != exclude }) { l ->
                 DropdownMenuItem(
                     text = { LangLabel(l) },
-                    trailingIcon = { if (l.code == lang.code) Icon(Icons.Filled.Check, null) },
+                    trailingIcon = { if (!auto && l.code == lang.code) Icon(Icons.Filled.Check, null) },
                     onClick = { open = false; onPick(l.code) },
                     modifier = Modifier.height(44.dp),
                 )

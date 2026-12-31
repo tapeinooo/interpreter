@@ -81,11 +81,16 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val TABS = listOf("よく使う", "表示", "AI モデル", "最初の設定")
+/** 「AI モデル」のタブは、くわしい設定を出すときだけ（ふだんは触らなくてよいので隠す） */
+private fun tabs(advanced: Boolean) = listOf("よく使う", "表示", "最初の設定") + if (advanced) listOf("AI モデル") else emptyList()
 
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
+    val ctx = LocalContext.current
     var tab by remember { mutableIntStateOf(0) }
+    var advanced by remember { mutableStateOf(Settings(ctx).showAdvanced) }
+    val tabList = tabs(advanced)
+    val cur = tab.coerceIn(0, tabList.size - 1)
     var trash by remember { mutableStateOf(false) }
     // ゴミ箱を開いているときの「戻る」は設定へ
     BackHandler(enabled = trash) { trash = false }
@@ -102,20 +107,20 @@ fun SettingsScreen(onBack: () -> Unit) {
             ) { TrashTab() }
         } else {
         Column(Modifier.padding(horizontal = 16.dp)) { UpdateSection() }
-        TabRow(selectedTabIndex = tab, modifier = Modifier.padding(top = 8.dp)) {
-            TABS.forEachIndexed { i, name ->
-                Tab(selected = tab == i, onClick = { tab = i }, text = { Text(name, maxLines = 1) })
+        TabRow(selectedTabIndex = cur, modifier = Modifier.padding(top = 8.dp)) {
+            tabList.forEachIndexed { i, name ->
+                Tab(selected = cur == i, onClick = { tab = i }, text = { Text(name, maxLines = 1) })
             }
         }
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            when (tab) {
-                0 -> CommonTab()
-                1 -> DisplayTab()
-                2 -> ModelsTab()
-                else -> SetupTab()
+            when (tabList[cur]) {
+                "よく使う" -> CommonTab()
+                "表示" -> DisplayTab()
+                "AI モデル" -> ModelsTab()
+                else -> SetupTab(advanced) { advanced = it }
             }
         }
         }
@@ -188,6 +193,13 @@ private fun CommonTab() {
             )
         }
     }
+
+    HorizontalDivider()
+    Heading("よく使うひとこと（💬）")
+    Text("会話の画面の下の 💬 で並びを出し、押すと相手の言語で出して読み上げます。1 行に 1 つ、日本語で書きます。一度訳したものは覚えるので、ネットがなくても出せます。", style = MaterialTheme.typography.bodySmall)
+    var phrases by remember { mutableStateOf(st.phrasesRaw) }
+    OutlinedTextField(phrases, { phrases = it; st.phrasesRaw = it }, modifier = Modifier.fillMaxWidth(), minLines = 4)
+    TextButton(onClick = { phrases = Settings.DEFAULT_PHRASES; st.phrasesRaw = phrases }) { Text("はじめの文に戻す") }
 
     HorizontalDivider()
     Heading("読み上げの声")
@@ -519,7 +531,7 @@ private fun KeyField(label: String, initial: String, signup: String? = null, onC
 }
 
 @Composable
-private fun SetupTab() {
+private fun SetupTab(advanced: Boolean, onAdvanced: (Boolean) -> Unit) {
     val ctx = LocalContext.current
     val st = remember { Settings(ctx) }
     val scope = rememberCoroutineScope()
@@ -528,11 +540,12 @@ private fun SetupTab() {
 
     Heading("AI のキー")
     Text("キーはこの端末の中だけに保存します。", style = MaterialTheme.typography.bodySmall)
-    KeyField("Groq（聞き取り・訳。いちばん速い）", st.groqKey, Settings.SIGNUP["groq"]) { st.groqKey = it }
-    KeyField("Gemini（訳・聞き取りの予備）", st.geminiKey, Settings.SIGNUP["gemini"]) { st.geminiKey = it }
-    KeyField("OpenRouter（訳の予備）", st.openRouterKey, Settings.SIGNUP["openrouter"]) { st.openRouterKey = it }
+    Text("まずは Gemini のキー 1 つで、訳も聞き取りも使えます。ほかのキーも入れると、速く・たくさん使えます。", style = MaterialTheme.typography.bodySmall)
+    KeyField("Gemini（まずはこれ。訳・聞き取り）", st.geminiKey, Settings.SIGNUP["gemini"]) { st.geminiKey = it }
+    KeyField("Groq（いちばん速い。聞き取り・訳）", st.groqKey, Settings.SIGNUP["groq"]) { st.groqKey = it }
     KeyField("Cloudflare のアカウント ID（聞き取り・訳の予備。ダッシュボードの右側に出る番号）", st.cfAccountId) { st.cfAccountId = it }
     KeyField("Cloudflare の API トークン（Workers AI を使える権限）", st.cfToken, Settings.SIGNUP["cloudflare"]) { st.cfToken = it }
+    KeyField("OpenRouter（訳の予備）", st.openRouterKey, Settings.SIGNUP["openrouter"]) { st.openRouterKey = it }
     if (Settings.PROVIDER_LABELS.isNotEmpty()) Text("そのほか（どれも無料・クレジットカードなしで使えるもの）", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
     Settings.PROVIDER_LABELS.forEach { (id, label) ->
         val use = "訳"
@@ -578,4 +591,11 @@ private fun SetupTab() {
         "読み上げの声が足りないときは、ここで声のデータを入れてください。",
         style = MaterialTheme.typography.bodySmall,
     )
+
+    HorizontalDivider()
+    Toggle(
+        "くわしい設定を出す",
+        "「AI モデル」のタブ（使う AI の順・今日使った回数）を出します。ふだんは触らなくて大丈夫です",
+        advanced,
+    ) { st.showAdvanced = it; onAdvanced(it) }
 }

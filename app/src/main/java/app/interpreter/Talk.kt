@@ -51,6 +51,8 @@ object Talk {
     val level = MutableStateFlow(0f)
     /** 画面の上に出す知らせ（エラーなど） */
     val notice = MutableStateFlow("")
+    /** 相手の言語を「おまかせ」で当てたとき、当てた言語（画面の札を切り替えるため。受け取ったら null に戻す） */
+    val detectedPartner = MutableStateFlow<String?>(null)
     /** 発言 id ごとの回答案 */
     val suggestions = MutableStateFlow<Map<Long, Suggest>>(emptyMap())
 
@@ -101,6 +103,7 @@ object Talk {
             echoCancel = st.listenWhileSpeaking,
             source = st.micSource,
             voiceRms = st.micThreshold.toDouble(),
+            localStt = mine || !st.partnerAuto,
         )
         if (l.start()) {
             listener = l
@@ -186,24 +189,50 @@ object Talk {
     private fun heard(ctx: Context, mine: Boolean, r: Listener.Result, liveId: Long?) {
         val st = Settings(ctx)
         val (from, to) = langs(st, mine)
+        // 相手の言語が「おまかせ」：AI に言語ごと当ててもらう
+        val detect = !mine && st.partnerAuto
         // スマホの聞き取りが何も出さなかったとき（その言語がスマホにないなど）は、聞き直しが OFF でも Whisper に頼む
-        val wantRelisten = (st.relisten || r.text.isBlank()) && r.wav != null && r.seconds > 0.4 && Net.online(ctx) && Ai.canTranscribe(st)
+        val wantRelisten = (st.relisten || r.text.isBlank() || detect) && r.wav != null && r.seconds > 0.4 && Net.online(ctx) && Ai.canTranscribe(st)
         if (r.text.isBlank() && !wantRelisten) {
             liveId?.let { Store.remove(it) }
-            notice.value = "聞き取れませんでした"
+            notice.value = if (detect) "相手の言語を当てるには、ネットと AI のキーが要ります。左の言語の札で選んでください" else "聞き取れませんでした"
             return
         }
         val id = liveId ?: Store.newId().also { Store.put(Turn(it, mine, r.text, from.code, dstLang = to.code, busy = true)) }
         Store.get(id)?.let { Store.put(it.copy(source = r.text, busy = true, pitch = r.pitch)) }
         scope.launch {
             var text = r.text
+            var detected = ""
             if (wantRelisten) {
                 try {
-                    val better = withContext(Dispatchers.IO) { Ai.transcribe(ctx, st, r.wav!!, from).first }
+                    val (better, code) = withContext(Dispatchers.IO) { Ai.transcribe(ctx, st, r.wav!!, if (detect) null else from) }
                     if (better.isNotBlank()) text = better
+                    if (detect) detected = code
                 } catch (e: Exception) {
                     // 聞き直せなくても、端末で聞き取った文字で続ける
                     if (text.isBlank()) notice.value = "聞き直せませんでした: ${e.message?.lines()?.firstOrNull()}"
+                }
+            }
+            // 「おまかせ」：物音を文にしたものは捨てる
+            if (detect && ghost(text, r.seconds)) text = ""
+            if (detect && text.isNotBlank()) {
+                val me = Langs.of(st.myLang)
+                when {
+                    // 自分の言語で話していた：訳さずにそのまま出す（おまかせは続ける）
+                    detected == me.code -> {
+                        Store.get(id)?.let { Store.put(it.copy(source = text, srcLang = me.code, dstLang = me.code, translation = text, busy = false)) }
+                        return@launch
+                    }
+                    // 当たった：相手の言語をその言語にして、札も切り替える
+                    detected.isNotEmpty() && Langs.all.any { it.code == detected } -> {
+                        st.partnerLang = detected
+                        st.partnerAuto = false
+                        detectedPartner.value = detected
+                        notice.value = "相手の言語を「${Langs.of(detected).name}」と当てました（違うときは左の札で選び直せます）"
+                        Store.get(id)?.let { Store.put(it.copy(srcLang = detected, dstLang = me.code)) }
+                    }
+                    // 当たらなかった：いまの相手の言語のまま
+                    else -> notice.value = "相手の言語が分かりませんでした。左の札で選んでください"
                 }
             }
             if (text.isBlank()) {
@@ -388,6 +417,35 @@ object Talk {
         val t = Turn(Store.newId(), mine, text.trim(), from.code, dstLang = to.code, busy = true)
         Store.put(t)
         scope.launch { translate(ctx, t.id) }
+    }
+
+    /**
+     * よく使うひとこと（💬）を、自分の発言として出す。
+     * 前に訳して覚えていれば、AI を使わずにすぐ出して読み上げる（ネットがなくても使える）。
+     */
+    fun sayPhrase(ctx: Context, text: String) {
+        val st = Settings(ctx)
+        val (from, to) = langs(st, true)
+        val cached = Phrases.cached(ctx, to.code, text)
+        if (cached != null) {
+            val t = Turn(Store.newId(), true, text, from.code, cached, to.code)
+            Store.put(t)
+            if (wantsSpeech(st, true)) speak(ctx, t)
+            return
+        }
+        val t = Turn(Store.newId(), true, text, from.code, dstLang = to.code, busy = true)
+        Store.put(t)
+        scope.launch {
+            translate(ctx, t.id)
+            Store.get(t.id)?.let { if (it.error.isEmpty()) Phrases.put(ctx, to.code, text, it.translation) }
+        }
+    }
+
+    /** よく使うひとことを、いまの相手の言語に前もって訳しておく（まだのものだけ） */
+    fun preparePhrases(ctx: Context) {
+        val st = Settings(ctx)
+        val to = Langs.of(st.partnerLang)
+        scope.launch { withContext(Dispatchers.IO) { Phrases.prepare(ctx, st, to) } }
     }
 
     /** 発言の元の文を直して、訳し直す */

@@ -266,6 +266,40 @@ Answer only with JSON: {"translation": "..."}
         return out
     }
 
+    /** 短い決まり文句をまとめて訳す（1 回の頼みごとで。よく使うひとこと用） */
+    fun translateMany(ctx: Context, st: Settings, texts: List<String>, from: Lang, to: Lang): List<String> {
+        if (texts.isEmpty()) return emptyList()
+        val system = """
+You translate short set phrases from ${from.english} into ${to.english} for a face-to-face conversation with a stranger.
+- Natural, polite spoken ${to.english}. Keep each phrase short.
+- Return exactly ${texts.size} translations, in the same order.
+Answer only with JSON: {"translations": ["...", "..."]}
+""".trim()
+        val user = texts.mapIndexed { i, t -> "${i + 1}. $t" }.joinToString("\n")
+        val (out, _) = firstOk(ctx, st, Cand.parse(st.chatModels)) { c ->
+            val arr = json(chatOnce(st, c, system, user)).optJSONArray("translations") ?: throw Exception("訳が空でした")
+            val list = (0 until arr.length()).map { arr.optString(it).trim() }
+            if (list.size != texts.size || list.any { it.isEmpty() }) throw Exception("訳の数が合いません")
+            list
+        }
+        return out
+    }
+
+    /** キーが 1 つでも入っているか */
+    fun hasAnyKey(st: Settings): Boolean =
+        st.geminiKey.isNotBlank() || st.groqKey.isNotBlank() || st.openRouterKey.isNotBlank() ||
+            (st.cfAccountId.isNotBlank() && st.cfToken.isNotBlank())
+
+    /** はじめての設定の案内で使う：そのサービスで、実際に短い頼みごとを 1 回してみる（つながれば true） */
+    fun quickCheck(ctx: Context, st: Settings, provider: String): Pair<Boolean, String> = try {
+        val c = Cand.parse(st.chatModels).firstOrNull { it.provider == provider } ?: Cand(provider, if (provider == "gemini") "auto-lite" else "")
+        val r = resolve(ctx, st, c)
+        chatOnce(st, r, "Answer only with JSON: {\"ok\": true}", "ping")
+        true to "つながりました（${r.model}）。これで使えます"
+    } catch (e: Exception) {
+        false to why(e)
+    }
+
     /** 相手の言葉 partner に、自分がどう返すかの案 */
     fun suggest(ctx: Context, st: Settings, recent: List<Turn>, styles: List<ReplyStyle>): List<Reply> {
         if (styles.isEmpty()) return emptyList()

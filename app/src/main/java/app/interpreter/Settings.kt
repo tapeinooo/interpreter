@@ -53,6 +53,8 @@ class Settings(context: Context) {
     // ── 言語 ──
     var myLang by str("myLang", "ja")
     var partnerLang by str("partnerLang", "en")
+    /** 相手の言語を「おまかせ」に：相手が 🎤 で話した最初の言葉から、AI が言語を当てて切り替える */
+    var partnerAuto by bool("partnerAuto", false)
 
     // ── 画面 ──
     /** 吹き出しと 🎤 の色 */
@@ -77,6 +79,15 @@ class Settings(context: Context) {
 
     /** 会話の画面を出している間は、画面を消さない（置いたまま全自動で聞いていても止まらないように） */
     var keepAwake by bool("keepAwake", true)
+
+    /** よく使うひとこと（💬）の並びを出す */
+    var showPhrases by bool("showPhrases", false)
+    /** よく使うひとこと（1 行に 1 つ。自分の言語で） */
+    var phrasesRaw by str("phrases", DEFAULT_PHRASES)
+    val phrases: List<String> get() = phrasesRaw.lines().map { it.trim() }.filter { it.isNotEmpty() }
+
+    /** くわしい設定（AI モデルの順・今日使った回数のタブ）を出す */
+    var showAdvanced by bool("showAdvanced", false)
 
     /** 文字の入力欄を出す（ふだんは隠す） */
     var showInput by bool("showInput", false)
@@ -153,6 +164,17 @@ class Settings(context: Context) {
     var sttModels by str("sttModels", DEFAULT_STT)
 
     companion object {
+        /** よく使うひとことの、はじめの文（自分の言語＝日本語で。相手の言語にはその場で訳す） */
+        val DEFAULT_PHRASES = """
+翻訳アプリを使っています。あなたの言葉のボタンを押して、スマホに向かって話してください。
+少しお待ちください。
+もう一度、ゆっくり言ってください。
+ありがとうございます。
+すみません、分かりません。
+はい、大丈夫です。
+いいえ、結構です。
+""".trim()
+
         /** 前のはじめの順（これのままなら新しい順に入れ替える） */
         val OLD_DEFAULT_CHAT = """
 groq:openai/gpt-oss-120b

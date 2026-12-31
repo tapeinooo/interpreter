@@ -105,6 +105,8 @@ class Listener(
     private val source: MicSource = MicSource.AUTO,
     /** これより大きい音を声とみなす（設定の「感度」） */
     private val voiceRms: Double = 600.0,
+    /** 🎤：スマホの聞き取りを使う（相手の言語が分からない「おまかせ」のときは使わない。違う言語で聞くと変な文字になるため） */
+    private val localStt: Boolean = true,
     private val onError: (String) -> Unit = {},
 ) {
     /** pitch は声の高さ（Hz。分からなければ 0） */
@@ -157,7 +159,7 @@ class Listener(
             onError("マイクを開けませんでした")
             return false
         }
-        if (lang != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (lang != null && localStt && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             local = LocalRecognizer(
                 context, lang.tag,
                 onFinal = { t -> finals += t; partial = ""; onSegment(t); onText(text) },
